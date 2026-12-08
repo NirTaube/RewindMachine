@@ -87,10 +87,7 @@ struct TransportBar: View {
 
     var body: some View {
         HStack(spacing: Theme.spacing) {
-            Text(Timecode.string(player.currentTime, fps: player.fps))
-                .font(Theme.timecodeFont)
-                .monospacedDigit()
-                .frame(minWidth: 120, alignment: .leading)
+            TimecodeLabel()
 
             Spacer()
 
@@ -118,5 +115,17 @@ struct TransportBar: View {
         .padding(.horizontal, Theme.spacing)
         .padding(.vertical, 8)
         .glassEffect(.regular, in: .rect(cornerRadius: Theme.radius))
+    }
+}
+
+/// Reads currentTime, so it's its own view: the transport buttons don't redraw at 60 Hz.
+private struct TimecodeLabel: View {
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        Text(Timecode.string(player.currentTime, fps: player.fps))
+            .font(Theme.timecodeFont)
+            .monospacedDigit()
+            .frame(minWidth: 120, alignment: .leading)
     }
 }

@@ -31,7 +31,9 @@ public final class PlayerController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.currentTime = time
-                self.isPlaying = self.player.rate != 0
+                // Observation notifies on every set, even an equal one; don't wake the transport bar 60x/s.
+                let playing = self.player.rate != 0
+                if self.isPlaying != playing { self.isPlaying = playing }
             }
         }
     }

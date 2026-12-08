@@ -38,6 +38,17 @@ import Testing
         #expect(back == clip)
     }
 
+    @Test func resolvesMovedFileThroughBookmark() throws {
+        let dir = URL.temporaryDirectory.appending(path: "resolve-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let original = dir.appending(path: "a.mov"), moved = dir.appending(path: "b.mov")
+        try Data([0]).write(to: original)
+        let src = SourceRef(url: original)
+        #expect(src.resolve() == original)
+        try FileManager.default.moveItem(at: original, to: moved)
+        #expect(src.resolve().resolvingSymlinksInPath().path == moved.resolvingSymlinksInPath().path)
+    }
+
     @MainActor @Test func storePersists() {
         let file = URL.temporaryDirectory.appending(path: "clips-\(UUID()).json")
         let store = ClipStore(fileURL: file)
