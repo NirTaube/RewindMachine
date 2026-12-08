@@ -1,6 +1,8 @@
+import CoreTransferable
 import Foundation
 import Observation
 import RewindCore
+import UniformTypeIdentifiers
 
 /// UI-side export state: which clips are exporting and how far along they are.
 @MainActor
@@ -19,8 +21,21 @@ final class ExportQueue {
         URL.moviesDirectory.appending(path: "Rewind Machine", directoryHint: .isDirectory)
     }
 
-    func export(_ clip: Clip, store: ClipStore) {
-        guard progress[clip.id] == nil else { return }
+    @ObservationIgnored private var running: [Clip.ID: Task<URL, any Error>] = [:]
+
+    func export(_ clip: Clip, store: ClipStore) { start(clip, store: store) }
+
+    /// The clip as a file, for dragging it out of the app: its export if that still
+    /// exists, otherwise it is exported now (joining an export already in flight).
+    func file(for clip: Clip, store: ClipStore) async throws -> URL {
+        let current = store.clips.first { $0.id == clip.id } ?? clip
+        if let url = current.exportedURL, FileManager.default.fileExists(atPath: url.path) { return url }
+        return try await start(current, store: store).value
+    }
+
+    @discardableResult
+    private func start(_ clip: Clip, store: ClipStore) -> Task<URL, any Error> {
+        if let task = running[clip.id] { return task }
         progress[clip.id] = 0
         let mode = mode
         let reserved = reserved
@@ -28,25 +43,45 @@ final class ExportQueue {
             reserved.contains($0) || FileManager.default.fileExists(atPath: $0.path)
         }
         self.reserved.insert(dest)
-        Task {
-            defer { self.reserved.remove(dest) }
+        let task = Task<URL, any Error> {
+            defer {
+                self.reserved.remove(dest)
+                self.running[clip.id] = nil
+                self.progress[clip.id] = nil
+            }
             do {
                 try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
                 let url = try await exporter.export(clip, to: dest, mode: mode) { p in
-                    Task { @MainActor in self.progress[clip.id] = p }
+                    Task { @MainActor in if self.running[clip.id] != nil { self.progress[clip.id] = p } }
                 }
                 // Keep any rename or retrim made while the export ran.
-                if var current = store.clips.first(where: { $0.id == clip.id }) {
-                    if current.inPoint == clip.inPoint, current.outPoint == clip.outPoint {
-                        current.exportedURL = url
-                        store.update(current)
-                    }
+                if var current = store.clips.first(where: { $0.id == clip.id }),
+                   current.inPoint == clip.inPoint, current.outPoint == clip.outPoint {
+                    current.exportedURL = url
+                    store.update(current)
                 }
                 lastExported = url
+                return url
             } catch {
                 lastError = error.localizedDescription
+                throw error
             }
-            progress[clip.id] = nil
+        }
+        running[clip.id] = task
+        return task
+    }
+}
+
+/// What a clip is when it is dragged out of the sidebar: a movie file of just that clip.
+/// The file is produced when the drop lands, so an unexported clip is exported on the way
+/// out instead of handing over the whole source video.
+struct ClipFile: Transferable {
+    let clip: Clip
+    let file: @Sendable (Clip) async throws -> URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .quickTimeMovie) { item in
+            SentTransferredFile(try await item.file(item.clip))
         }
     }
 }

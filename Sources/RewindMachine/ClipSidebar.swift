@@ -127,7 +127,7 @@ struct ClipSidebar: View {
                 .contentShape(.rect(cornerRadius: Theme.radius))
                 .simultaneousGesture(TapGesture().onEnded { select(clip.id) })
                 .contextMenu { menu(for: clip) }
-                .draggable(clip.exportedURL ?? clip.source.resolve())
+                .draggable(ClipFile(clip: clip) { [exports, store] in try await exports.file(for: $0, store: store) })
                 .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity),
                                         removal: .opacity))
         }
