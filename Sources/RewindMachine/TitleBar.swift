@@ -7,6 +7,7 @@ import SwiftUI
 struct TitleBar: View {
     @Environment(PlayerController.self) private var player
     @Environment(ExportQueue.self) private var exports
+    @Environment(SelfUpdater.self) private var updater
     @Binding var showSidebar: Bool
     let openVideo: () -> Void
     @State private var showShortcuts = false
@@ -18,6 +19,9 @@ struct TitleBar: View {
             if let source = player.source { DocumentPill(source: source) }
             Spacer(minLength: Theme.gap)
 
+            if updater.isVisible {
+                UpdateButton().transition(.scale(scale: 0.8).combined(with: .opacity))
+            }
             Button("Keyboard Shortcuts", systemImage: "keyboard") { showShortcuts.toggle() }
                 .buttonStyle(IconButtonStyle(isOn: showShortcuts))
                 .help("Keyboard shortcuts")
@@ -33,6 +37,7 @@ struct TitleBar: View {
             .buttonStyle(RMButtonStyle())
             ExportModePicker(mode: Bindable(exports).mode)
         }
+        .animation(.snappy(duration: 0.25), value: updater.isVisible)
         // The traffic lights sit in the first ~78 pt.
         .padding(.leading, 86)
         .padding(.trailing, 14)

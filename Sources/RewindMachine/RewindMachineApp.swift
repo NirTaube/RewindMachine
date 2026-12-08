@@ -7,6 +7,7 @@ struct RewindMachineApp: App {
     @State private var player = PlayerController()
     @State private var store = ClipStore()
     @State private var exports = ExportQueue()
+    @State private var updater = SelfUpdater()
 
     init() {
         // Lets `swift run` behave like a normal app (dock icon, key window).
@@ -22,13 +23,14 @@ struct RewindMachineApp: App {
                 .environment(player)
                 .environment(store)
                 .environment(exports)
+                .environment(updater)
                 .frame(minWidth: 1040, minHeight: 680)
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1440, height: 900)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
-        .commands { ClipCommands(player: player, store: store, exports: exports) }
+        .commands { ClipCommands(player: player, store: store, exports: exports, updater: updater) }
     }
 }
 
@@ -37,8 +39,14 @@ struct ClipCommands: Commands {
     let player: PlayerController
     let store: ClipStore
     let exports: ExportQueue
+    let updater: SelfUpdater
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates") { Task { await updater.check() } }
+            Button("Update and Relaunch") { Task { await updater.update() } }
+                .disabled(!updater.canUpdate)
+        }
         CommandMenu("Playback") {
             Button("Play / Pause") { player.togglePlay() }.keyboardShortcut(.space, modifiers: [])
             Button("Reverse (J)") { player.shuttle(-1) }.keyboardShortcut("j", modifiers: [])
