@@ -203,8 +203,7 @@ enum Shell {
     static func run(_ args: [String], in dir: URL, timeout: TimeInterval = 20) async -> Result {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
-                // Only this block and the timeout touch it, and terminate() is thread-safe.
-                nonisolated(unsafe) let process = Process()
+                let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
                 process.arguments = args
                 process.currentDirectoryURL = dir
