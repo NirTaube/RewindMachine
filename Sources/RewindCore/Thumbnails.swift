@@ -4,6 +4,7 @@ import CoreGraphics
 /// Small, cached frames for the filmstrip and the clip sidebar. Runs off the main actor.
 public actor Thumbnails {
     private let cache = NSCache<NSString, CGImage>()
+    private var assets: [URL: AVURLAsset] = [:]
 
     public init() { cache.countLimit = 2_000 }
 
@@ -47,7 +48,11 @@ public actor Thumbnails {
     }
 
     private func generator(url: URL, size: CGSize, exact: Bool) -> AVAssetImageGenerator {
-        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        // One asset per source: a sidebar of 500 clips from one file opens it once, not 500 times.
+        // shortcut: never evicted, fine for the handful of sources a session uses; bound it if that changes.
+        let asset = assets[url] ?? AVURLAsset(url: url)
+        assets[url] = asset
+        let gen = AVAssetImageGenerator(asset: asset)
         gen.maximumSize = size // only what we draw, never full frames
         gen.appliesPreferredTrackTransform = true
         let tolerance: CMTime = exact ? .zero : .positiveInfinity
