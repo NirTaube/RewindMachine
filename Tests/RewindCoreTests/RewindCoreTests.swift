@@ -126,3 +126,44 @@ import Testing
         #expect(dest.lastPathComponent == "Save.mov")
     }
 }
+
+@Suite struct TimelineEngineTests {
+    private func t(_ value: Int64, _ scale: Int32 = 30) -> CMTime { CMTime(value: value, timescale: scale) }
+
+    @Test func snapsToTheNearestCandidateWithinReach() {
+        let cuts = [t(30), t(90), t(100)]
+        #expect(Snapping.snap(t(93), to: cuts, tolerance: t(5)) == t(90))
+        #expect(Snapping.snap(t(97), to: cuts, tolerance: t(5)) == t(100))
+        #expect(Snapping.snap(t(60), to: cuts, tolerance: t(5)) == t(60))
+        #expect(Snapping.snap(t(60), to: [], tolerance: t(5)) == t(60))
+    }
+
+    @Test func snapCandidatesIncludeClipEdgesOfTheSameSource() {
+        let a = SourceRef(url: URL(filePath: "/tmp/a.mov")), b = SourceRef(url: URL(filePath: "/tmp/b.mov"))
+        let clips = [Clip(name: "1", source: a, inPoint: t(10), outPoint: t(20)),
+                     Clip(name: "2", source: b, inPoint: t(40), outPoint: t(50))]
+        #expect(Snapping.candidates(cuts: [t(5)], clips: clips, source: a) == [t(5), t(10), t(20)])
+    }
+
+    @Test func peaksFillEveryBucketAcrossChunks() {
+        var builder = PeakBuilder(count: 4, totalSamples: 8)
+        builder.add([0, 16_384, 0, 0])
+        builder.add([-32_768, 0, 8_192, 0])
+        #expect(builder.peaks == [0.5, 0, 1, 0.25])
+    }
+
+    @Test func findsCutsButIgnoresSteadyMotion() {
+        var finder = CutFinder()
+        let scores: [Double] = [0.02, 0.03, 0.02, 0.40, 0.02, 0.03, 0.10, 0.11, 0.10, 0.11]
+        for (i, score) in scores.enumerated() { finder.add(difference: score, at: t(Int64(i) * 30)) }
+        #expect(finder.cuts == [t(90)])
+    }
+
+    @Test func cutsRespectTheMinimumGap() {
+        var finder = CutFinder()
+        finder.add(difference: 0.5, at: t(30))
+        finder.add(difference: 0.5, at: t(31)) // a flash: one frame later
+        finder.add(difference: 0.5, at: t(60))
+        #expect(finder.cuts == [t(30), t(60)])
+    }
+}

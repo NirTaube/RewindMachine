@@ -56,6 +56,10 @@ Sources/
     Thumbnails.swift     actor: filmstrip (tolerant) and exact frames, NSCache
     ClipExporter.swift   actor (serial): passthrough or HEVC export, temp file then move
     Timecode.swift       HH:MM:SS:FF formatting
+    ExportNaming.swift   export file names that never collide
+    Waveform.swift       actor: audio peaks for the scrubber lane (low-rate mono decode, cached)
+    SceneDetector.swift  actor: hard-cut times, on demand only ("Detect scenes")
+    Snapping.swift       the magnet: snap a time to cuts and clip edges
   RewindMachine/         SwiftUI app shell
     RewindMachineApp.swift  scene, menus and every keyboard shortcut
     ContentView.swift    split view, drop target, stage, TransportBar
