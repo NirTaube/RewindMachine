@@ -106,10 +106,7 @@ struct TransportBar: View {
             Button("In", systemImage: "arrow.right.to.line") { player.markIn() }
             Button("Out", systemImage: "arrow.left.to.line") { player.markOut() }
             Button {
-                if let source = player.source {
-                    let r = player.markedRange
-                    store.add(source: source, inPoint: r.start, outPoint: r.end)
-                }
+                player.makeClip(in: store)
             } label: {
                 Label("Clip it", systemImage: "scissors").fontWeight(.semibold)
             }

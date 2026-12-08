@@ -15,6 +15,9 @@ public final class PlayerController {
     public private(set) var isPlaying = false
     public var inPoint: CMTime?
     public var outPoint: CMTime?
+    /// The clip last opened from the sidebar. Its marks can be adjusted and saved back
+    /// with `retrimPreviewedClip(in:)`. Cleared by `clearMarks()` and by loading a file.
+    public private(set) var previewedClipID: Clip.ID?
 
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var isSeeking = false
@@ -47,12 +50,21 @@ public final class PlayerController {
         self.fps = Double(fps > 0 ? fps : 30)
         inPoint = nil
         outPoint = nil
+        previewedClipID = nil
         currentTime = .zero
     }
 
     // MARK: Transport
 
-    public func togglePlay() { player.rate == 0 ? player.play() : player.pause() }
+    public func togglePlay() {
+        guard player.rate == 0 else { player.pause(); return }
+        // Parked at the end of a previewed range: Space replays it instead of doing nothing.
+        if let end = player.currentItem?.forwardPlaybackEndTime, end.isNumeric,
+           player.currentTime() >= end - frameDuration, let start = inPoint {
+            player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        player.play()
+    }
 
     /// J/K/L shuttle: each press of J or L doubles speed in that direction; K stops.
     public func shuttle(_ direction: Int) {
@@ -77,6 +89,7 @@ public final class PlayerController {
 
     /// While dragging: tolerant seeks, coalesced so they never pile up behind the mouse.
     public func scrub(to time: CMTime) {
+        clearPreviewEnd() // moving the playhead yourself leaves preview: play to the end of the file again
         pendingScrub = time
         currentTime = time
         guard !isSeeking else { return }
@@ -92,6 +105,7 @@ public final class PlayerController {
 
     /// Drag ended, marking in/out, jumping: land on the exact frame.
     public func seekExact(_ time: CMTime) {
+        clearPreviewEnd()
         pendingScrub = nil
         currentTime = time
         player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
@@ -102,11 +116,79 @@ public final class PlayerController {
     public func markIn() { inPoint = currentTime; if let o = outPoint, o <= currentTime { outPoint = nil } }
     public func markOut() { outPoint = currentTime; if let i = inPoint, i >= currentTime { inPoint = nil } }
 
+    public func clearMarks() {
+        inPoint = nil
+        outPoint = nil
+        previewedClipID = nil
+        clearPreviewEnd()
+    }
+
+    public func goToIn() { if let inPoint { seekExact(inPoint) } }
+    public func goToOut() { if let outPoint { seekExact(outPoint) } }
+
+    public var frameDuration: CMTime { Timecode.frame(fps: fps) }
+
     /// The range to clip: in/out if set, otherwise the last 10 seconds (instant replay).
     public var markedRange: CMTimeRange {
         let end = outPoint ?? currentTime
         let start = inPoint ?? max(.zero, end - CMTime(seconds: 10, preferredTimescale: 600))
         return CMTimeRange(start: start, end: end)
+    }
+
+    /// `markedRange` when it is at least one frame long, otherwise nil (playhead at the
+    /// very start, or an In mark that is ahead of the playhead).
+    public var clipRange: CMTimeRange? {
+        guard source != nil else { return nil }
+        let range = markedRange
+        guard range.isValid, range.duration >= frameDuration else { return nil }
+        return range
+    }
+
+    // MARK: Clipping
+
+    /// The one way to make a clip, used by the C key and the Clip it button.
+    /// Clears the marks afterwards so the next C is a fresh "last 10 seconds" rather
+    /// than a duplicate. Returns nil when there is nothing to clip, or when the marks
+    /// are exactly the clip being previewed.
+    @discardableResult
+    public func makeClip(in store: ClipStore) -> Clip? {
+        guard let source, let range = clipRange else { return nil }
+        if let previewed = previewedClip(in: store),
+           previewed.inPoint == range.start, previewed.outPoint == range.end {
+            return nil
+        }
+        let clip = store.add(source: source, inPoint: range.start, outPoint: range.end)
+        clearMarks()
+        return clip
+    }
+
+    public func previewedClip(in store: ClipStore) -> Clip? {
+        guard let previewedClipID else { return nil }
+        return store.clips.first { $0.id == previewedClipID }
+    }
+
+    /// Saves the current marks back onto the clip opened from the sidebar, so a clip
+    /// that is a hair off can be fixed without making a new one. The old export no
+    /// longer matches, so the clip goes back to "not exported".
+    @discardableResult
+    public func retrimPreviewedClip(in store: ClipStore) -> Clip? {
+        guard var clip = previewedClip(in: store), let range = clipRange else { return nil }
+        guard clip.inPoint != range.start || clip.outPoint != range.end else { return nil }
+        clip.inPoint = range.start
+        clip.outPoint = range.end
+        clip.exportedURL = nil
+        store.update(clip)
+        return clip
+    }
+
+    /// Plays just the marked range, to check it before clipping.
+    public func playMarkedRange() {
+        guard let range = clipRange else { return }
+        pendingScrub = nil
+        player.currentItem?.forwardPlaybackEndTime = range.end
+        currentTime = range.start
+        player.seek(to: range.start, toleranceBefore: .zero, toleranceAfter: .zero)
+        player.play()
     }
 
     /// Plays a clip in place: no composition, no export.
@@ -116,6 +198,7 @@ public final class PlayerController {
         player.currentItem?.forwardPlaybackEndTime = clip.outPoint
         inPoint = clip.inPoint
         outPoint = clip.outPoint
+        previewedClipID = clip.id
         await player.seek(to: clip.inPoint, toleranceBefore: .zero, toleranceAfter: .zero)
         player.play()
     }

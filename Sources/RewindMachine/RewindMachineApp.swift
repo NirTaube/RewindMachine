@@ -12,11 +12,13 @@ struct RewindMachineApp: App {
         // Lets `swift run` behave like a normal app (dock icon, key window).
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate()
+        TypingGuard.install()
     }
 
     var body: some Scene {
         WindowGroup("Rewind Machine") {
             ContentView()
+                .modifier(UndoBridge())
                 .environment(player)
                 .environment(store)
                 .environment(exports)
@@ -49,19 +51,56 @@ struct ClipCommands: Commands {
         CommandMenu("Clip") {
             Button("Mark In") { player.markIn() }.keyboardShortcut("i", modifiers: [])
             Button("Mark Out") { player.markOut() }.keyboardShortcut("o", modifiers: [])
-            Button("Make Clip") { makeClip() }.keyboardShortcut("c", modifiers: [])
+            Button("Go to In") { player.goToIn() }.keyboardShortcut("i", modifiers: .shift)
+            Button("Go to Out") { player.goToOut() }.keyboardShortcut("o", modifiers: .shift)
+            Button("Play Marked Range") { player.playMarkedRange() }.keyboardShortcut("/", modifiers: [])
+            Button("Clear Marks") { player.clearMarks() }.keyboardShortcut("x", modifiers: [])
+            Divider()
+            Button("Make Clip") { player.makeClip(in: store) }.keyboardShortcut("c", modifiers: [])
+            Button("Update Selected Clip to Marks") { player.retrimPreviewedClip(in: store) }
+                .keyboardShortcut("u", modifiers: [])
+            // With a clip open and its marks untouched, this exports that clip.
             Button("Make Clip and Export") {
-                if let clip = makeClip() { exports.export(clip, store: store) }
+                if let clip = player.makeClip(in: store) ?? player.previewedClip(in: store) {
+                    exports.export(clip, store: store)
+                }
             }
             .keyboardShortcut("e", modifiers: .command)
+            Button("Show Last Export in Finder") {
+                if let url = exports.lastExported { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            }
+            .keyboardShortcut("r", modifiers: [.command, .shift])
         }
     }
+}
 
-    @discardableResult
-    private func makeClip() -> Clip? {
-        guard let source = player.source else { return nil }
-        let range = player.markedRange
-        guard range.duration > .zero else { return nil }
-        return store.add(source: source, inPoint: range.start, outPoint: range.end)
+/// Hands the window's undo manager to the clip store, so ⌘Z brings back deleted clips.
+private struct UndoBridge: ViewModifier {
+    @Environment(\.undoManager) private var undoManager
+    @Environment(ClipStore.self) private var store
+
+    func body(content: Content) -> some View {
+        content.task(id: undoManager.map(ObjectIdentifier.init)) { store.undoManager = undoManager }
+    }
+}
+
+/// Single-key shortcuts (C, I, O, Space, arrows…) are menu key equivalents, which AppKit
+/// offers to the menu bar before the focused text field. While a text field is being
+/// edited, send plain keys straight to it so renaming a clip doesn't make clips.
+enum TypingGuard {
+    @MainActor static func install() {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let handled = MainActor.assumeIsolated {
+                guard event.modifierFlags.intersection([.command, .control]).isEmpty,
+                      let window = event.window,
+                      let editor = window.firstResponder as? NSText, editor.isEditable
+                else { return false }
+                editor.keyDown(with: event)
+                // Return, Enter or Escape finishes the edit and gives the keys back to the app.
+                if [36, 76, 53].contains(event.keyCode) { window.makeFirstResponder(nil) }
+                return true
+            }
+            return handled ? nil : event
+        }
     }
 }

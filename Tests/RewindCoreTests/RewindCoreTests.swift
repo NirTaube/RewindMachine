@@ -46,3 +46,72 @@ import Testing
         #expect(ClipStore(fileURL: file).clips.count == 1)
     }
 }
+
+@Suite struct ClipFlowTests {
+    private func tempStore() -> ClipStore {
+        ClipStore(fileURL: URL.temporaryDirectory.appending(path: "clips-\(UUID()).json"))
+    }
+    private let src = SourceRef(url: URL(filePath: "/tmp/x.mov"))
+    private func t(_ seconds: Int64) -> CMTime { CMTime(value: seconds, timescale: 1) }
+
+    @Test func namesStayUniqueAfterDeletes() {
+        #expect(ClipStore.nextName(after: []) == "Clip 1")
+        #expect(ClipStore.nextName(after: ["Clip 3", "Goal", "Clip 1"]) == "Clip 4")
+    }
+
+    @MainActor @Test func deleteCanBeUndoneInPlace() {
+        let store = tempStore()
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        store.undoManager = undo
+        let a = store.add(source: src, inPoint: t(0), outPoint: t(1))
+        let b = store.add(source: src, inPoint: t(1), outPoint: t(2))
+        let c = store.add(source: src, inPoint: t(2), outPoint: t(3))
+        undo.beginUndoGrouping()
+        store.remove([a.id, c.id])
+        undo.endUndoGrouping()
+        #expect(store.clips.map(\.id) == [b.id])
+        undo.undo()
+        #expect(store.clips.map(\.id) == [c.id, b.id, a.id])
+        undo.redo()
+        #expect(store.clips.map(\.id) == [b.id])
+    }
+
+    @MainActor @Test func nothingToClipWithoutASource() {
+        let player = PlayerController()
+        #expect(player.clipRange == nil)
+        #expect(player.makeClip(in: tempStore()) == nil)
+    }
+}
+
+@Suite struct ExportNamingTests {
+    private let folder = URL(filePath: "/tmp/out", directoryHint: .isDirectory)
+    private func clip(_ name: String, exported: URL? = nil) -> Clip {
+        Clip(name: name, source: SourceRef(url: URL(filePath: "/tmp/x.mov")),
+             inPoint: .zero, outPoint: CMTime(value: 1, timescale: 1), exportedURL: exported)
+    }
+
+    @Test func sanitizesNames() {
+        #expect(ExportNaming.baseName(for: "a/b:c") == "a-b-c")
+        #expect(ExportNaming.baseName(for: "  ") == "Clip")
+        #expect(ExportNaming.baseName(for: ".hidden") == "hidden")
+    }
+
+    @Test func neverPicksATakenFile() {
+        let taken: Set<String> = ["Goal.mov", "Goal 2.mov"]
+        let dest = ExportNaming.destination(for: clip("Goal"), in: folder) { taken.contains($0.lastPathComponent) }
+        #expect(dest.lastPathComponent == "Goal 3.mov")
+    }
+
+    @Test func reExportReusesItsOwnFile() {
+        let own = folder.appending(path: "Goal 2.mov")
+        let dest = ExportNaming.destination(for: clip("Goal", exported: own), in: folder) { _ in true }
+        #expect(dest == own)
+    }
+
+    @Test func renamedClipGetsANewFile() {
+        let own = folder.appending(path: "Goal.mov")
+        let dest = ExportNaming.destination(for: clip("Save", exported: own), in: folder) { _ in false }
+        #expect(dest.lastPathComponent == "Save.mov")
+    }
+}

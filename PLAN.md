@@ -103,12 +103,18 @@ Clips are newest first. `clips.json` is written atomically on every change; it i
 | ← / → | Previous / next frame |
 | R | Rewind 5 s and keep playing |
 | I / O | Mark in / out |
-| C | Make clip (marks, or last 10 s) |
-| ⌘E | Make clip and export |
+| ⇧I / ⇧O | Go to in / out |
+| / | Play the marked range once |
+| X | Clear marks |
+| C | Make clip (marks, or last 10 s), then clear the marks |
+| U | Update the selected clip to the current marks |
+| ⌘E | Make clip and export (exports the selected clip if its marks are untouched) |
+| ⇧⌘R | Show the last export in Finder |
+| ⌘Z | Undo deleting clips |
 | ⌘O | Open video |
 | ⌫ | Delete selected clips |
 
-All shortcuts live in the Playback and Clip menus so they are discoverable. Single-letter shortcuts must not fire while renaming a clip; fix in milestone 2 if they do.
+All shortcuts live in the Playback and Clip menus so they are discoverable. While a text field is being edited, plain keys go to the field (`TypingGuard`); Return or Escape ends the edit.
 
 ## 5. UI spec (for the Figma thread)
 

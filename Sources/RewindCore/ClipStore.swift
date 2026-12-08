@@ -8,6 +8,8 @@ import Observation
 public final class ClipStore {
     public private(set) var clips: [Clip] = []
     private let fileURL: URL
+    /// Set by the app so deleting clips can be undone with ⌘Z. Nil in tests and headless use.
+    @ObservationIgnored public weak var undoManager: UndoManager?
 
     public init(fileURL: URL = ClipStore.defaultURL) {
         self.fileURL = fileURL
@@ -25,7 +27,7 @@ public final class ClipStore {
 
     @discardableResult
     public func add(source: SourceRef, inPoint: CMTime, outPoint: CMTime) -> Clip {
-        let clip = Clip(name: "Clip \(clips.count + 1)", source: source, inPoint: inPoint, outPoint: outPoint)
+        let clip = Clip(name: Self.nextName(after: clips.map(\.name)), source: source, inPoint: inPoint, outPoint: outPoint)
         clips.insert(clip, at: 0)
         save()
         return clip
@@ -38,8 +40,33 @@ public final class ClipStore {
     }
 
     public func remove(_ ids: Set<Clip.ID>) {
+        let removed = clips.enumerated().filter { ids.contains($0.element.id) }.map { ($0.offset, $0.element) }
+        guard !removed.isEmpty else { return }
         clips.removeAll { ids.contains($0.id) }
         save()
+        undoManager?.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated { store.restore(removed) }
+        }
+        undoManager?.setActionName(removed.count == 1 ? "Delete Clip" : "Delete Clips")
+    }
+
+    /// Puts deleted clips back where they were. `removed` is in ascending index order.
+    private func restore(_ removed: [(Int, Clip)]) {
+        for (index, clip) in removed { clips.insert(clip, at: min(index, clips.count)) }
+        save()
+        let ids = Set(removed.map { $0.1.id })
+        undoManager?.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated { store.remove(ids) }
+        }
+    }
+
+    /// "Clip N" with N one past the highest number in use, so names stay unique after deletes.
+    nonisolated static func nextName(after names: [String]) -> String {
+        let highest = names.compactMap { name -> Int? in
+            guard name.hasPrefix("Clip ") else { return nil }
+            return Int(name.dropFirst(5))
+        }.max() ?? 0
+        return "Clip \(highest + 1)"
     }
 
     private func save() {
