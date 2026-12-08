@@ -58,7 +58,7 @@ import Testing
     }
 }
 
-@Suite struct ClipFlowTests {
+@Suite @MainActor struct ClipFlowTests {
     private func tempStore() -> ClipStore {
         ClipStore(fileURL: URL.temporaryDirectory.appending(path: "clips-\(UUID()).json"))
     }
