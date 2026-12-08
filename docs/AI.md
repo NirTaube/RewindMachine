@@ -488,7 +488,7 @@ A0 and A4 also unblock testing: an agent can drive the engine through the CLI an
 ## 13. Decisions for nir
 
 1. **Allow Layers.** PLAN.md lists titles and effects as out of scope. This plan adds a bounded Layers feature (§7) and fades and mute for audio. Recommended: yes, bounded exactly as §7 "What this is not" says.
-2. **Cloud models.** Options: on device only; on device plus Apple's Private Cloud Compute; or also Claude with the user's own sign-in. Recommended: on device plus PCC by default, Claude as an opt-in Director mode. Claude means a dependency on Anthropic's Swift package, which needs a PLAN.md decision.
+2. **Cloud models.** Options: on device only; on device plus Apple's Private Cloud Compute; or also Claude with the user's own sign-in. **Decided by nir, 2026-12-08:** on device plus PCC by default, Claude as an opt-in Director mode. This approves a dependency on Anthropic's Swift package for that mode; record it in PLAN.md when A7 starts.
 3. **MCP implementation.** Use the official MCP Swift SDK inside the `rewind` helper only (a dependency, but the protocol changes often), or write the small JSON-RPC layer by hand. Recommended: the official SDK, limited to the helper, so the app itself stays dependency-free.
 4. **Bring the app bundle forward.** App Intents, Spotlight and microphone access need a real bundle. Recommended: move that part of milestone 5 to before A4.
 5. **OS floor.** Some of what this uses (image input to the on-device model, the PCC model, dynamic profiles) arrived with the 27 SDKs. Recommended: keep macOS 26 as the minimum and turn those features on with `#available`.
