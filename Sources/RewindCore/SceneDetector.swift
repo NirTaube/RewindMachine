@@ -93,10 +93,14 @@ struct CutFinder {
     mutating func add(difference: Double, at time: CMTime) {
         let average = recent.isEmpty ? 0 : recent.reduce(0, +) / Double(recent.count)
         let farEnough = lastCut.map { time - $0 >= minimumGap } ?? true
-        if difference >= threshold, difference >= average * ratio, farEnough {
+        let isJump = difference >= threshold && difference >= average * ratio
+        if isJump, farEnough {
             cuts.append(time)
             lastCut = time
             recent.removeAll(keepingCapacity: true) // the new scene has its own motion level
+        } else if isJump {
+            // A flash too close to the last cut: not a cut, and not motion either, so it
+            // must not raise the average and hide the next real cut.
         } else {
             recent.append(difference)
             if recent.count > 12 { recent.removeFirst() }
