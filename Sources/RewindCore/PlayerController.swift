@@ -209,4 +209,57 @@ public final class PlayerController {
     }
 
     public func clearPreviewEnd() { player.currentItem?.forwardPlaybackEndTime = .invalid }
+
+    // MARK: Loop, speed, volume (transport bar)
+
+    /// Loop the in→out selection: reaching Out jumps back to In and keeps playing.
+    public private(set) var isLooping = false
+    /// The rate Play uses. J/L shuttle still overrides it until the next Play.
+    public private(set) var speed: Float = 1
+    public private(set) var isMuted = false
+
+    @ObservationIgnored private var loopObserver: Any?
+    /// Set once playback has run inside the loop, so a paused playhead parked past Out
+    /// doesn't jump back on its own.
+    @ObservationIgnored private var loopArmed = false
+
+    public static let speeds: [Float] = [1, 1.5, 2, 0.5]
+
+    public func toggleLoop() {
+        isLooping.toggle()
+        if let loopObserver { player.removeTimeObserver(loopObserver) }
+        loopObserver = nil
+        loopArmed = false
+        guard isLooping else { return }
+        // Its own 30 Hz observer, only while looping, so the main 60 Hz one stays untouched.
+        loopObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(value: 1, timescale: 30), queue: .main
+        ) { [weak self] time in
+            MainActor.assumeIsolated { self?.loopIfNeeded(at: time) }
+        }
+    }
+
+    private func loopIfNeeded(at time: CMTime) {
+        guard let start = inPoint, let end = outPoint, end > start else { return }
+        if player.rate > 0, time < end { loopArmed = true }
+        // A preview's forwardPlaybackEndTime stops the player at Out, so "at or past Out" covers both cases.
+        guard loopArmed, time >= end - frameDuration else { return }
+        loopArmed = false
+        let previewEnd = player.currentItem?.forwardPlaybackEndTime
+        seekExact(start)
+        if let previewEnd, previewEnd.isNumeric { player.currentItem?.forwardPlaybackEndTime = previewEnd }
+        player.rate = speed
+    }
+
+    public func cycleSpeed() {
+        let i = Self.speeds.firstIndex(of: speed) ?? 0
+        speed = Self.speeds[(i + 1) % Self.speeds.count]
+        player.defaultRate = speed
+        if player.rate > 0 { player.rate = speed }
+    }
+
+    public func toggleMute() {
+        isMuted.toggle()
+        player.isMuted = isMuted
+    }
 }

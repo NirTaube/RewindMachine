@@ -25,7 +25,7 @@ final class PlayerLayerView: NSView {
         super.init(frame: frame)
         wantsLayer = true
         playerLayer.videoGravity = .resizeAspect
-        playerLayer.backgroundColor = NSColor.black.cgColor
+        playerLayer.backgroundColor = NSColor.clear.cgColor // the stage well shows through the letterbox
         layer = playerLayer
     }
 

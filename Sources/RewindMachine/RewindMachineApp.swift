@@ -22,9 +22,10 @@ struct RewindMachineApp: App {
                 .environment(player)
                 .environment(store)
                 .environment(exports)
-                .frame(minWidth: 960, minHeight: 600)
+                .frame(minWidth: 1040, minHeight: 680)
                 .preferredColorScheme(.dark)
         }
+        .defaultSize(width: 1440, height: 900)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands { ClipCommands(player: player, store: store, exports: exports) }

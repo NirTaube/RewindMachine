@@ -2,43 +2,34 @@ import RewindCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The window: title bar, clip sidebar, editor (stage, transport, timeline), status bar.
 struct ContentView: View {
     @Environment(PlayerController.self) private var player
-    @Environment(ClipStore.self) private var store
     @Environment(ExportQueue.self) private var exports
     @State private var importing = false
     @State private var selection: Set<Clip.ID> = []
     @State private var dropTargeted = false
+    @AppStorage("showSidebar") private var showSidebar = true
+    @AppStorage("sidebarWidth") private var sidebarWidth = 320.0
 
     var body: some View {
-        NavigationSplitView {
-            ClipSidebar(selection: $selection)
-                .navigationSplitViewColumnWidth(min: 240, ideal: 280, max: 380)
-        } detail: {
-            VStack(spacing: Theme.spacing) {
-                stage
-                if player.source != nil {
-                    ScrubberView()
-                    TransportBar()
+        VStack(spacing: 0) {
+            TitleBar(showSidebar: $showSidebar) { importing = true }
+            HStack(spacing: 0) {
+                if showSidebar {
+                    ClipSidebar(selection: $selection)
+                        .frame(width: sidebarWidth)
+                        .transition(.move(edge: .leading))
+                    SidebarDivider(width: $sidebarWidth)
                 }
+                editor
             }
-            .padding(Theme.spacing)
-            .background(Theme.background)
+            .frame(maxHeight: .infinity)
+            StatusBar()
         }
-        .toolbar {
-            ToolbarItem {
-                Button("Open Video", systemImage: "film.stack") { importing = true }
-                    .keyboardShortcut("o", modifiers: .command)
-            }
-            ToolbarItem {
-                Picker("Export", selection: Bindable(exports).mode) {
-                    Text("Fast").tag(ExportMode.fast)
-                    Text("Exact").tag(ExportMode.exact)
-                }
-                .pickerStyle(.segmented)
-                .help("Fast copies frames with no quality loss. Exact re-encodes so the first frame is exact in every app.")
-            }
-        }
+        .background(Theme.background)
+        .ignoresSafeArea(.container, edges: .top)
+        .background(WindowChrome())
         .fileImporter(isPresented: $importing, allowedContentTypes: [.movie, .video]) { result in
             if case .success(let url) = result { open(url) }
         }
@@ -46,33 +37,22 @@ struct ContentView: View {
             guard let url = urls.first else { return false }
             open(url)
             return true
-        } isTargeted: { dropTargeted = $0 }
+        } isTargeted: { targeted in
+            withAnimation(.easeOut(duration: 0.18)) { dropTargeted = targeted }
+        }
         .alert("Export failed", isPresented: .constant(exports.lastError != nil)) {
             Button("OK") { exports.lastError = nil }
         } message: { Text(exports.lastError ?? "") }
     }
 
-    private var stage: some View {
-        ZStack {
-            PlayerView(player: player.player)
-            if player.source == nil { emptyState }
+    private var editor: some View {
+        VStack(spacing: Theme.gap) {
+            Stage(dropTargeted: dropTargeted)
+            TransportBar()
+            TimelineView()
         }
-        .clipShape(.rect(cornerRadius: Theme.radius))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.radius)
-                .strokeBorder(dropTargeted ? AnyShapeStyle(Theme.accentGradient) : AnyShapeStyle(Theme.stroke),
-                              lineWidth: dropTargeted ? 3 : 1)
-        }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "backward.circle.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(Theme.accentGradient)
-            Text("Drop a video to start clipping").font(.title3.weight(.semibold))
-            Text("or press ⌘O").foregroundStyle(Theme.textSecondary)
-        }
+        .padding(Theme.spacing)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func open(_ url: URL) {
@@ -80,52 +60,129 @@ struct ContentView: View {
     }
 }
 
-/// Timecode, transport buttons and the big "Clip it" button.
-struct TransportBar: View {
+/// The video well. Shows the empty state with no file, and lights up while a file is dragged over.
+private struct Stage: View {
     @Environment(PlayerController.self) private var player
-    @Environment(ClipStore.self) private var store
+    let dropTargeted: Bool
 
     var body: some View {
-        HStack(spacing: Theme.spacing) {
-            TimecodeLabel()
-
-            Spacer()
-
-            Button("Rewind", systemImage: "gobackward.5") { player.rewind() }
-            Button("Previous frame", systemImage: "backward.frame.fill") { player.step(-1) }
-            Button(player.isPlaying ? "Pause" : "Play",
-                   systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.togglePlay() }
-                .font(.title2)
-            Button("Next frame", systemImage: "forward.frame.fill") { player.step(1) }
-
-            Spacer()
-
-            Button("In", systemImage: "arrow.right.to.line") { player.markIn() }
-            Button("Out", systemImage: "arrow.left.to.line") { player.markOut() }
-            Button {
-                player.makeClip(in: store)
-            } label: {
-                Label("Clip it", systemImage: "scissors").fontWeight(.semibold)
+        let shape = RoundedRectangle(cornerRadius: Theme.radius)
+        ZStack {
+            Theme.surfaceInset
+            PlayerView(player: player.player)
+                .opacity(player.source == nil ? 0 : 1)
+            if player.source == nil || dropTargeted {
+                StageEmptyState(dropTargeted: dropTargeted)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background {
+                        if dropTargeted {
+                            // Violet wash from the edges inward, like the Figma drag-over frame.
+                            shape.fill(Theme.accent.opacity(player.source == nil ? 0.10 : 0.35))
+                            shape.strokeBorder(Theme.accent.opacity(0.35), lineWidth: 24).blur(radius: 24)
+                        }
+                    }
+                    .transition(.opacity)
             }
-            .buttonStyle(.glassProminent)
-            .tint(Theme.accent)
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.glass)
-        .padding(.horizontal, Theme.spacing)
-        .padding(.vertical, 8)
-        .glassEffect(.regular, in: .rect(cornerRadius: Theme.radius))
+        .overlay(alignment: .topLeading) { if player.source != nil { LoopBadge().padding(14) } }
+        .overlay(alignment: .topTrailing) {
+            if player.source != nil {
+                Tag(label: "\(Int(player.fps.rounded())) fps").padding(14)
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            if dropTargeted {
+                shape.strokeBorder(Theme.brandGradient, lineWidth: 2)
+                    .shadow(color: Theme.accent.opacity(0.6), radius: 12)
+            } else {
+                shape.strokeBorder(Theme.stroke)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-/// Reads currentTime, so it's its own view: the transport buttons don't redraw at 60 Hz.
-private struct TimecodeLabel: View {
+private struct StageEmptyState: View {
+    let dropTargeted: Bool
+
+    var body: some View {
+        VStack(spacing: 10) {
+            glyph.padding(.bottom, 6)
+            Text(dropTargeted ? "Drop to open" : "Drop a video to start clipping")
+                .font(Theme.headline)
+                .tracking(-0.15)
+                .foregroundStyle(Theme.textPrimary)
+            Text(dropTargeted ? "Release to load it and start clipping" : "or press ⌘O")
+                .font(Theme.body)
+                .foregroundStyle(Theme.textTertiary)
+        }
+    }
+
+    /// A ring when idle; it squares up into a button-like tile while a file hovers.
+    private var glyph: some View {
+        let radius: CGFloat = dropTargeted ? 22 : 44
+        let shape = RoundedRectangle(cornerRadius: radius)
+        return shape
+            .fill(Theme.accent.opacity(dropTargeted ? 0.22 : 0.08))
+            .strokeBorder(Theme.brandGradient, lineWidth: 1.5)
+            .frame(width: 88, height: 88)
+            .shadow(color: Theme.accent.opacity(0.45), radius: 20)
+            .overlay {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.system(size: 34, weight: .medium))
+                    .foregroundStyle(Theme.brandGradient)
+            }
+            .scaleEffect(dropTargeted ? 0.9 : 1)
+            .animation(.spring(duration: 0.3, bounce: 0.3), value: dropTargeted)
+    }
+}
+
+/// Top-left of the stage while the selection loops.
+private struct LoopBadge: View {
     @Environment(PlayerController.self) private var player
 
     var body: some View {
-        Text(Timecode.string(player.currentTime, fps: player.fps))
-            .font(Theme.timecodeFont)
-            .monospacedDigit()
-            .frame(minWidth: 120, alignment: .leading)
+        if player.isLooping {
+            HStack(spacing: 6) {
+                Circle().fill(Theme.selection).frame(width: 7, height: 7)
+                Text(player.previewedClipID == nil ? "Looping selection" : "Previewing clip · Loop")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, 11)
+            .frame(height: 24)
+            .background(Theme.pillFill, in: .capsule)
+            .overlay(Capsule().strokeBorder(Theme.hairlineLight))
+            .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .leading)))
+        }
+    }
+}
+
+/// The sidebar's trailing hairline, with a wider invisible grip for resizing (240 to 380 pt).
+private struct SidebarDivider: View {
+    @Binding var width: Double
+    @State private var start: Double?
+
+    var body: some View {
+        Theme.stroke
+            .frame(width: 1)
+            .overlay {
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(.rect)
+                    .pointerStyle(.columnResize)
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { value in
+                                let base = start ?? width
+                                start = base
+                                width = min(max(base + value.translation.width, Theme.sidebarWidth.lowerBound),
+                                            Theme.sidebarWidth.upperBound)
+                            }
+                            .onEnded { _ in start = nil }
+                    )
+            }
     }
 }
