@@ -51,6 +51,15 @@ struct ClipRow: View {
     let clip: Clip
     let progress: Double?
     @State private var thumb: CGImage?
+    @State private var name = ""
+    @FocusState private var editingName: Bool
+
+    private func commitName() {
+        guard name != clip.name else { return }
+        var renamed = clip
+        renamed.name = name
+        store.update(renamed)
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -72,9 +81,13 @@ struct ClipRow: View {
             }
 
             VStack(alignment: .leading, spacing: 3) {
-                TextField("Name", text: Binding(
-                    get: { clip.name },
-                    set: { var c = clip; c.name = $0; store.update(c) }))
+                // Edits a local draft; the store (and clips.json) is written once per rename, not per keystroke.
+                TextField("Name", text: $name)
+                    .focused($editingName)
+                    .onSubmit(commitName)
+                    .onChange(of: editingName) { _, editing in if !editing { commitName() } }
+                    .onChange(of: clip.name, initial: true) { _, saved in name = saved }
+                    .onDisappear(perform: commitName)
                     .textFieldStyle(.plain)
                     .font(.body.weight(.medium))
                 if let progress {
