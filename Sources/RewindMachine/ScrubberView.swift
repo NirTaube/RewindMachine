@@ -608,26 +608,38 @@ private struct PlayheadFollower: View {
     }
 }
 
-/// "Selection 01:02:12 → 01:17:05 14.8s" in the header, while marks are set.
+/// "Selection 00:01:02:12 → 00:01:17:05 14.8s" in the header. Both times can be typed
+/// over to set the marks exactly; with no marks yet they are empty fields.
 private struct SelectionInfo: View {
     @Environment(PlayerController.self) private var player
 
     var body: some View {
-        if player.inPoint != nil || player.outPoint != nil {
+        if player.source != nil {
+            let marked = player.inPoint != nil || player.outPoint != nil
             let range = player.markedRange
-            HStack(spacing: 8) {
-                Text("Selection").font(Theme.caption).foregroundStyle(Theme.selection)
-                Text("\(Timecode.string(range.start, fps: player.fps)) → \(Timecode.string(range.end, fps: player.fps))")
-                    .font(Theme.timecodeFont)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(Timecode.seconds(range.duration)).font(Theme.timecodeFont).foregroundStyle(Theme.selection)
+            let fps = player.fps
+            HStack(spacing: 4) {
+                Text("Selection").font(Theme.caption).foregroundStyle(Theme.selection).padding(.trailing, 4)
+                TimecodeField(time: marked ? range.start : nil, placeholder: "In",
+                              format: { Timecode.editable($0, fps: fps) },
+                              parse: { Timecode.parse($0, fps: fps) },
+                              commit: { player.setIn($0) })
+                Text("→").font(Theme.timecodeFont).foregroundStyle(Theme.textTertiary)
+                TimecodeField(time: marked ? range.end : nil, placeholder: "Out",
+                              format: { Timecode.editable($0, fps: fps) },
+                              parse: { Timecode.parse($0, fps: fps) },
+                              commit: { player.setOut($0) })
+                if marked {
+                    Text(Timecode.seconds(range.duration)).font(Theme.timecodeFont).foregroundStyle(Theme.selection)
+                        .padding(.leading, 4)
+                }
             }
             .monospacedDigit()
             .lineLimit(1)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 6)
             .frame(height: 26)
-            .background(Theme.selection.opacity(0.1), in: .rect(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.selection.opacity(0.35)))
+            .background(Theme.selection.opacity(marked ? 0.1 : 0.04), in: .rect(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.selection.opacity(marked ? 0.35 : 0.18)))
             .fixedSize()
             .transition(.opacity)
         }

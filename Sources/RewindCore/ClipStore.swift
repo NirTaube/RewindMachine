@@ -39,6 +39,26 @@ public final class ClipStore {
         save()
     }
 
+    /// Typed in/out for a clip in the sidebar. Clamped with the same rules as the marks
+    /// (`duration` is the source's length when known, `.zero` when not). A changed clip
+    /// loses its export, which no longer matches. Returns the clip as saved.
+    @discardableResult
+    public func retime(_ id: Clip.ID, inPoint: CMTime? = nil, outPoint: CMTime? = nil,
+                       duration: CMTime = .zero, frame: CMTime) -> Clip? {
+        guard var clip = clips.first(where: { $0.id == id }) else { return nil }
+        if let inPoint {
+            clip.inPoint = PlayerController.clampIn(inPoint, out: clip.outPoint, duration: duration, frame: frame)
+        }
+        if let outPoint {
+            clip.outPoint = PlayerController.clampOut(outPoint, in: clip.inPoint, duration: duration, frame: frame)
+        }
+        guard let old = clips.first(where: { $0.id == id }),
+              old.inPoint != clip.inPoint || old.outPoint != clip.outPoint else { return clip }
+        clip.exportedURL = nil
+        update(clip)
+        return clip
+    }
+
     public func remove(_ ids: Set<Clip.ID>) {
         let removed = clips.enumerated().filter { ids.contains($0.element.id) }.map { ($0.offset, $0.element) }
         guard !removed.isEmpty else { return }

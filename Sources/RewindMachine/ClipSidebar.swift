@@ -150,7 +150,8 @@ struct ClipSidebar: View {
     // MARK: Selection
 
     private func select(_ id: Clip.ID) {
-        focused = true
+        // A click into a row's time field keeps the keyboard there, not on the list.
+        if !(NSApp.keyWindow?.firstResponder is NSText) { focused = true }
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
             if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
@@ -213,10 +214,14 @@ struct ClipRow: ClipCell {
 
             VStack(alignment: .leading, spacing: 3) {
                 ClipName(clip: clip, renaming: $renaming)
-                Text("\(Timecode.clock(clip.inPoint)) → \(Timecode.clock(clip.outPoint))")
-                    .font(Theme.timecodeFont)
-                    .foregroundStyle(selected ? Theme.textSecondary : Theme.textTertiary)
-                    .lineLimit(1)
+                if selected {
+                    ClipTimes(clip: clip)
+                } else {
+                    Text("\(Timecode.clock(clip.inPoint)) → \(Timecode.clock(clip.outPoint))")
+                        .font(Theme.timecodeFont)
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                }
                 ClipStatus(clip: clip, progress: progress)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -355,6 +360,42 @@ private struct ClipName: View {
         var renamed = clip
         renamed.name = trimmed
         store.update(renamed)
+    }
+}
+
+/// The selected row's in → out, typed over to retrim the clip without opening it.
+/// Uses the open file's frame rate and length when the clip is from it; otherwise
+/// frames count at 30 fps and only the start of the file bounds the times.
+private struct ClipTimes: View {
+    @Environment(ClipStore.self) private var store
+    @Environment(PlayerController.self) private var player
+    let clip: Clip
+
+    var body: some View {
+        let isOpen = player.source?.url == clip.source.url
+        let fps = isOpen ? player.fps : 30
+        let duration = isOpen ? player.duration : .zero
+        HStack(spacing: 2) {
+            field(clip.inPoint, fps: fps) { store.retime(clip.id, inPoint: $0, duration: duration, frame: Timecode.frame(fps: fps))?.inPoint }
+            Text("→").font(Theme.timecodeFont).foregroundStyle(Theme.textTertiary)
+            field(clip.outPoint, fps: fps) { store.retime(clip.id, outPoint: $0, duration: duration, frame: Timecode.frame(fps: fps))?.outPoint }
+        }
+        .padding(.leading, -5) // line the text up with the name above; the fields carry 5 pt padding
+    }
+
+    private func field(_ time: CMTime, fps: Double, retime: @escaping (CMTime) -> CMTime?) -> some View {
+        TimecodeField(time: time, tint: Theme.textSecondary,
+                      format: Timecode.clock,
+                      parse: { Timecode.parse($0, fps: fps) },
+                      commit: { t in
+                          let landed = retime(t)
+                          // Replay the open clip with its new trim.
+                          if player.previewedClipID == clip.id,
+                             let updated = store.clips.first(where: { $0.id == clip.id }) {
+                              Task { try? await player.preview(updated) }
+                          }
+                          return landed
+                      })
     }
 }
 

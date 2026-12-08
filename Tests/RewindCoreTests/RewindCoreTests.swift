@@ -203,3 +203,84 @@ import Testing
         #expect(player.outPoint! > player.inPoint!)
     }
 }
+
+@Suite struct TimecodeParseTests {
+    @Test func secondsAndMinutes() {
+        #expect(Timecode.parse("83", fps: 30) == CMTime(value: 83, timescale: 1))
+        #expect(Timecode.parse("1:23", fps: 30) == CMTime(value: 83, timescale: 1))
+        #expect(Timecode.parse(" 90:00 ", fps: 30) == CMTime(value: 5400, timescale: 1))
+    }
+
+    @Test func decimalsAreExact() {
+        #expect(Timecode.parse("01:02:03.500", fps: 30) == CMTime(value: 3723500, timescale: 1000))
+        #expect(Timecode.parse("01:23.40", fps: 30) == CMTime(value: 8340, timescale: 100))
+        #expect(Timecode.parse(".5", fps: 30) == CMTime(value: 5, timescale: 10))
+        #expect(Timecode.parse("1:02:03", fps: 30) == CMTime(value: 3723, timescale: 1))
+    }
+
+    @Test func framesAtTheFileRate() {
+        #expect(Timecode.parse("00:00:01:12", fps: 24) == CMTime(value: 36, timescale: 24))
+        #expect(Timecode.parse("00:00:01;12", fps: 24) == CMTime(value: 36, timescale: 24))
+        // 29.97: frames are 1001/30000 s, counted non-drop like the display.
+        let t = Timecode.parse("00:00:01:00", fps: Double(Float(29.97)))
+        #expect(t == CMTime(value: 30 * 1000, timescale: 29970))
+    }
+
+    @Test func roundTripsTheEditableFormat() {
+        for fps in [24.0, 25, Double(Float(29.97)), 30, 60] {
+            let frame = Timecode.frame(fps: fps)
+            for n: Int64 in [0, 1, 17, 1234, 98_765] {
+                let t = CMTime(value: n * frame.value, timescale: frame.timescale)
+                let s = Timecode.editable(t, fps: fps)
+                #expect(Timecode.parse(s, fps: fps) == t, "\(s) at \(fps) fps")
+            }
+        }
+        #expect(Timecode.editable(CMTime(value: 75 * 30 + 12, timescale: 30), fps: 30) == "00:01:15:12")
+    }
+
+    @Test func rejectsNonsense() {
+        for bad in ["", "abc", "1:75", "1:2:3:4:5", "00:00:01:30", "1:-2", "1::2", "1.2.3", "00:00:01:02.5", "-3"] {
+            #expect(Timecode.parse(bad, fps: 30) == nil, "\(bad)")
+        }
+    }
+}
+
+@Suite struct TypedMarkTests {
+    let frame = CMTime(value: 1, timescale: 30)
+    let duration = CMTime(value: 300, timescale: 30) // 10 s
+
+    @Test func inStaysInsideTheFileAndBeforeOut() {
+        #expect(PlayerController.clampIn(CMTime(value: -5, timescale: 1), out: nil, duration: duration, frame: frame) == .zero)
+        #expect(PlayerController.clampIn(CMTime(value: 60, timescale: 1), out: nil, duration: duration, frame: frame)
+                == CMTime(value: 299, timescale: 30))
+        #expect(PlayerController.clampIn(CMTime(value: 8, timescale: 1), out: CMTime(value: 5, timescale: 1),
+                                         duration: duration, frame: frame) == CMTime(value: 149, timescale: 30))
+    }
+
+    @Test func outStaysInsideTheFileAndAfterIn() {
+        #expect(PlayerController.clampOut(CMTime(value: 60, timescale: 1), in: nil, duration: duration, frame: frame) == duration)
+        #expect(PlayerController.clampOut(CMTime(value: 2, timescale: 1), in: CMTime(value: 5, timescale: 1),
+                                          duration: duration, frame: frame) == CMTime(value: 151, timescale: 30))
+        // Unknown duration (a clip from another file): no upper bound.
+        #expect(PlayerController.clampOut(CMTime(value: 60, timescale: 1), in: nil, duration: .zero, frame: frame)
+                == CMTime(value: 60, timescale: 1))
+    }
+
+    @MainActor @Test func retimingAClipClearsItsExport() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "retime-\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let store = ClipStore(fileURL: url)
+        var clip = store.add(source: SourceRef(url: URL(filePath: "/tmp/x.mov")),
+                             inPoint: .zero, outPoint: CMTime(value: 5, timescale: 1))
+        clip.exportedURL = URL(filePath: "/tmp/x-clip.mov")
+        store.update(clip)
+
+        let same = store.retime(clip.id, inPoint: .zero, frame: frame)
+        #expect(same?.exportedURL != nil)
+
+        let moved = try #require(store.retime(clip.id, outPoint: CMTime(value: 3, timescale: 1), frame: frame))
+        #expect(moved.outPoint == CMTime(value: 3, timescale: 1))
+        #expect(moved.exportedURL == nil)
+        #expect(store.clips.first?.outPoint == CMTime(value: 3, timescale: 1))
+    }
+}

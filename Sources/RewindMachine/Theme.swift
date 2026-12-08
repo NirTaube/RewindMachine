@@ -57,6 +57,8 @@ enum Theme {
     static let handleGrip = Color(red: 90 / 255, green: 54 / 255, blue: 0).opacity(0.7)
 
     static let success = Color(hex: 0x3DDC97)
+    /// A typed timecode that didn't parse.
+    static let danger = Color(hex: 0xFF5C72)
     static let clipMagenta = Color(hex: 0xFF4FD8)
     /// Clip markers on the timeline cycle through these.
     static let clipColors: [Color] = [clipMagenta, selection, accent, accentEnd]

@@ -156,6 +156,41 @@ public final class PlayerController {
         return t
     }
 
+    /// A typed In: clamped to the file and kept at least a frame before Out, then shown.
+    /// Keeps the previewed clip, so U can save the new trim onto it.
+    @discardableResult
+    public func setIn(_ time: CMTime) -> CMTime {
+        let t = Self.clampIn(time, out: outPoint, duration: duration, frame: frameDuration)
+        inPoint = t
+        seekExact(t)
+        return t
+    }
+
+    /// A typed Out: clamped to the file and kept at least a frame after In, then shown.
+    @discardableResult
+    public func setOut(_ time: CMTime) -> CMTime {
+        let t = Self.clampOut(time, in: inPoint, duration: duration, frame: frameDuration)
+        outPoint = t
+        seekExact(t)
+        return t
+    }
+
+    /// `time` inside `0...duration - frame` (no upper bound while the duration is unknown),
+    /// and at least a frame before `out`.
+    public nonisolated static func clampIn(_ time: CMTime, out: CMTime?, duration: CMTime, frame: CMTime) -> CMTime {
+        var t = time
+        if duration > .zero { t = min(t, duration - frame) }
+        if let out { t = min(t, out - frame) }
+        return max(.zero, t)
+    }
+
+    /// `time` inside `frame...duration`, and at least a frame after `in`.
+    public nonisolated static func clampOut(_ time: CMTime, in inPoint: CMTime?, duration: CMTime, frame: CMTime) -> CMTime {
+        var t = max(time, (inPoint ?? .zero) + frame)
+        if duration > .zero { t = min(t, duration) }
+        return t
+    }
+
     public func goToIn() { if let inPoint { seekExact(inPoint) } }
     public func goToOut() { if let outPoint { seekExact(outPoint) } }
 
