@@ -42,9 +42,12 @@ public final class PlayerController {
 
     public func load(_ url: URL) async throws {
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        let duration = try await asset.load(.duration)
-        let video = try await asset.loadTracks(withMediaType: .video).first
+        // Duration and tracks load in parallel: open-to-first-frame budget is 150 ms.
+        async let loadedDuration = asset.load(.duration)
+        async let videoTracks = asset.loadTracks(withMediaType: .video)
+        let video = try await videoTracks.first
         let fps = try await video?.load(.nominalFrameRate) ?? 30
+        let duration = try await loadedDuration
 
         player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
         source = SourceRef(url: url)
