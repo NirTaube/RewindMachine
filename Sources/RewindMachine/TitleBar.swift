@@ -100,6 +100,7 @@ private struct ShortcutsList: View {
         ("←  →", "Previous / next frame"),
         ("R", "Rewind 5 s and keep playing"),
         ("I  O", "Mark in / out"),
+        ("⇧ click", "Select on the timeline, from the playhead or the nearer mark"),
         ("⇧I  ⇧O", "Go to in / out"),
         ("/", "Play the marked range"),
         ("X", "Clear marks"),

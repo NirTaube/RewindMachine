@@ -128,6 +128,34 @@ public final class PlayerController {
         clearPreviewEnd()
     }
 
+    /// Shift-click on the timeline. With no marks, selects from the playhead to `time`.
+    /// With marks, moves whichever edge is nearer to `time`, so the selection grows or
+    /// shrinks to where you clicked. Always leaves at least one frame selected.
+    /// Returns the time the moved edge landed on.
+    @discardableResult
+    public func extendSelection(to time: CMTime) -> CMTime {
+        let t = duration > .zero ? min(max(.zero, time), duration) : max(.zero, time)
+        let frame = frameDuration
+        var lo: CMTime, hi: CMTime
+        if inPoint == nil, outPoint == nil {
+            lo = min(currentTime, t)
+            hi = max(currentTime, t)
+            if hi - lo < frame { hi = lo + frame }
+        } else {
+            let range = markedRange
+            lo = min(range.start, range.end)
+            hi = max(range.start, range.end)
+            if CMTimeAbsoluteValue(t - lo) <= CMTimeAbsoluteValue(t - hi) {
+                lo = max(.zero, min(t, hi - frame))
+            } else {
+                hi = max(t, lo + frame)
+            }
+        }
+        inPoint = lo
+        outPoint = hi
+        return t
+    }
+
     public func goToIn() { if let inPoint { seekExact(inPoint) } }
     public func goToOut() { if let outPoint { seekExact(outPoint) } }
 

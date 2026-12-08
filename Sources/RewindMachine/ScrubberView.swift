@@ -1,3 +1,4 @@
+import AppKit
 import CoreMedia
 import Observation
 import RewindCore
@@ -157,6 +158,8 @@ struct ScrubberView: View {
     let cuts: [CMTime]
     let snapping: Bool
     @State private var peaks: [Float] = []
+    /// Set for the length of one click or drag: true when it began with Shift held.
+    @State private var selecting: Bool?
 
     var body: some View {
         let layout = ScrubberLayout(hasWaveform: !peaks.isEmpty)
@@ -192,9 +195,19 @@ struct ScrubberView: View {
             .coordinateSpace(.named(ScrubberLayout.space))
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { player.scrub(to: snap(viewport.time(atX: $0.location.x, width: width), width)) }
-                    .onEnded { player.seekExact(snap(viewport.time(atX: $0.location.x, width: width), width)) }
+                    .onChanged { value in
+                        // Shift decides once, at mouse down, whether this drag selects or scrubs.
+                        if selecting == nil { selecting = NSEvent.modifierFlags.contains(.shift) }
+                        let t = snap(viewport.time(atX: value.location.x, width: width), width)
+                        player.scrub(to: selecting == true ? player.extendSelection(to: t) : t)
+                    }
+                    .onEnded { value in
+                        let t = snap(viewport.time(atX: value.location.x, width: width), width)
+                        player.seekExact(selecting == true ? player.extendSelection(to: t) : t)
+                        selecting = nil
+                    }
             )
+            .help("Click to move the playhead. Shift-click to select from the playhead to there, or to move the nearer mark.")
         }
         .frame(height: layout.height)
         .clipped()

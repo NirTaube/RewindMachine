@@ -167,3 +167,39 @@ import Testing
         #expect(finder.cuts == [t(30), t(60)])
     }
 }
+
+@Suite @MainActor struct SelectionTests {
+    private func t(_ seconds: Int64) -> CMTime { CMTime(value: seconds, timescale: 1) }
+
+    @Test func shiftClickSelectsFromThePlayhead() {
+        let player = PlayerController() // playhead at zero
+        player.extendSelection(to: t(5))
+        #expect(player.inPoint == .zero)
+        #expect(player.outPoint == t(5))
+    }
+
+    @Test func shiftClickMovesTheNearerMark() {
+        let player = PlayerController()
+        player.inPoint = t(10)
+        player.outPoint = t(20)
+        player.extendSelection(to: t(26)) // past the end: grows
+        #expect(player.outPoint == t(26))
+        player.extendSelection(to: t(4)) // before the start: grows
+        #expect(player.inPoint == t(4))
+        player.extendSelection(to: t(22)) // inside, nearer the end: shrinks
+        #expect(player.inPoint == t(4))
+        #expect(player.outPoint == t(22))
+    }
+
+    @Test func selectionNeverCollapsesBelowOneFrame() {
+        let player = PlayerController()
+        player.extendSelection(to: .zero) // click exactly on the playhead
+        #expect(player.outPoint! - player.inPoint! == player.frameDuration)
+        player.inPoint = t(10)
+        player.outPoint = t(20)
+        player.extendSelection(to: t(20) + player.frameDuration) // nudge out, then drag it onto in
+        player.outPoint = t(11)
+        player.extendSelection(to: t(11))
+        #expect(player.outPoint! > player.inPoint!)
+    }
+}

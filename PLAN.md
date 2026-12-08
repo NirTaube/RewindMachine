@@ -107,6 +107,7 @@ Clips are newest first. `clips.json` is written atomically on every change; it i
 | ← / → | Previous / next frame |
 | R | Rewind 5 s and keep playing |
 | I / O | Mark in / out |
+| ⇧-click timeline | Select from the playhead to the click; with marks, move the nearer one (drag to adjust) |
 | ⇧I / ⇧O | Go to in / out |
 | / | Play the marked range once |
 | X | Clear marks |
