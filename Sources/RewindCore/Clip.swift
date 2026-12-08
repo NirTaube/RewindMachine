@@ -46,8 +46,10 @@ public struct SourceRef: Codable, Equatable, Sendable {
     }
 
     /// The current location of the file, following the bookmark if it moved.
+    /// Called from view bodies (sidebar rows, drag), so the common case is a stat, not a bookmark lookup.
     public func resolve() -> URL {
-        guard let bookmark else { return url }
+        // shortcut: trusts a file still at the original path, even if a different file replaced it; fine for a clipper.
+        guard let bookmark, !FileManager.default.fileExists(atPath: url.path) else { return url }
         var stale = false
         return (try? URL(resolvingBookmarkData: bookmark, bookmarkDataIsStale: &stale)) ?? url
     }
