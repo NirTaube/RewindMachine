@@ -17,8 +17,8 @@ struct ScrubberView: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 filmstrip(width: geo.size.width)
-                markedRange(width: geo.size.width)
-                playhead(width: geo.size.width)
+                // Reads currentTime, so it's its own view: only it redraws at 60 Hz, not the filmstrip.
+                RangeAndPlayhead(width: geo.size.width)
             }
             .contentShape(.rect)
             .gesture(
@@ -52,37 +52,9 @@ struct ScrubberView: View {
         .opacity(0.85)
     }
 
-    @ViewBuilder
-    private func markedRange(width: CGFloat) -> some View {
-        if player.inPoint != nil || player.outPoint != nil {
-            let r = player.markedRange
-            let x0 = x(for: r.start, width: width), x1 = x(for: r.end, width: width)
-            Rectangle()
-                .fill(Theme.selection)
-                .overlay { Rectangle().strokeBorder(Theme.accentGradient, lineWidth: 2) }
-                .frame(width: max(2, x1 - x0))
-                .offset(x: x0)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private func playhead(width: CGFloat) -> some View {
-        Capsule()
-            .fill(.white)
-            .frame(width: 3)
-            .shadow(color: Theme.accent.opacity(0.9), radius: 6)
-            .offset(x: x(for: player.currentTime, width: width) - 1.5)
-            .allowsHitTesting(false)
-    }
-
     // MARK: Math
 
     private func tileCount(_ width: CGFloat) -> Int { max(1, Int((width / tile.width).rounded(.up))) }
-
-    private func x(for t: CMTime, width: CGFloat) -> CGFloat {
-        guard player.duration.seconds > 0 else { return 0 }
-        return CGFloat(t.seconds / player.duration.seconds) * width
-    }
 
     private func time(at x: CGFloat, width: CGFloat) -> CMTime {
         let fraction = min(max(0, x / max(1, width)), 1)
@@ -102,6 +74,39 @@ struct ScrubberView: View {
         await AppThumbnails.shared.filmstrip(url: url, times: times, size: size) { i, image in
             frames[i] = image
         }
+    }
+}
+
+/// The in/out range and the playhead. Split out of `ScrubberView` because both read
+/// `currentTime` (the range's end follows the playhead until Out is set).
+private struct RangeAndPlayhead: View {
+    @Environment(PlayerController.self) private var player
+    let width: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if player.inPoint != nil || player.outPoint != nil {
+                let r = player.markedRange
+                let x0 = x(for: r.start), x1 = x(for: r.end)
+                Rectangle()
+                    .fill(Theme.selection)
+                    .overlay { Rectangle().strokeBorder(Theme.accentGradient, lineWidth: 2) }
+                    .frame(width: max(2, x1 - x0))
+                    .offset(x: x0)
+            }
+            Capsule()
+                .fill(.white)
+                .frame(width: 3)
+                .shadow(color: Theme.accent.opacity(0.9), radius: 6)
+                .offset(x: x(for: player.currentTime) - 1.5)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .allowsHitTesting(false)
+    }
+
+    private func x(for t: CMTime) -> CGFloat {
+        guard player.duration.seconds > 0 else { return 0 }
+        return CGFloat(t.seconds / player.duration.seconds) * width
     }
 }
 
