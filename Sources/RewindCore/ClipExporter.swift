@@ -156,8 +156,14 @@ public actor ClipExporter {
         // scaled to fit the render size and centered.
         video.instructions = segments.map { seg in
             let duration = seg.clip.duration.seconds
+            func crop(_ t: Double) -> CGRect {
+                seg.clip.reframe?.cropRect(at: t, source: seg.display) ?? CGRect(origin: .zero, size: seg.display)
+            }
+            // A transform only moves the picture; the crop rectangle is what hides the
+            // rest of the frame. It's in the track's own pixels, before its rotation.
+            func sourceCrop(_ t: Double) -> CGRect { crop(t).applying(seg.upright.inverted()) }
             func at(_ t: Double) -> CGAffineTransform {
-                let crop = seg.clip.reframe?.cropRect(at: t, source: seg.display) ?? CGRect(origin: .zero, size: seg.display)
+                let crop = crop(t)
                 let scale = min(render.width / crop.width, render.height / crop.height)
                 let dx = (render.width - crop.width * scale) / 2, dy = (render.height - crop.height * scale) / 2
                 return seg.upright
@@ -167,12 +173,14 @@ public actor ClipExporter {
             }
             var layer = AVVideoCompositionLayerInstruction.Configuration(trackID: videoTrack.trackID)
             layer.setTransform(at(0), at: seg.start)
+            layer.setCropRectangle(sourceCrop(0), at: seg.start)
             if let reframe = seg.clip.reframe {
                 let times = ([0] + reframe.keys.map { $0.time.time.seconds } + [duration]).filter { $0 >= 0 && $0 <= duration }
                 for (a, b) in zip(times, times.dropFirst()) where b > a {
                     let range = CMTimeRange(start: seg.start + CMTime(seconds: a, preferredTimescale: 600),
                                             end: seg.start + CMTime(seconds: b, preferredTimescale: 600))
                     layer.addTransformRamp(.init(timeRange: range, start: at(a), end: at(b)))
+                    layer.addCropRectangleRamp(.init(timeRange: range, start: sourceCrop(a), end: sourceCrop(b)))
                 }
             }
             let instruction = AVVideoCompositionInstruction.Configuration(
