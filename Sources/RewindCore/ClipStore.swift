@@ -30,7 +30,32 @@ public final class ClipStore {
         let clip = Clip(name: Self.nextName(after: clips.map(\.name)), source: source, inPoint: inPoint, outPoint: outPoint)
         clips.insert(clip, at: 0)
         save()
+        registerUndo("Make Clip") { $0.remove([clip.id]) }
         return clip
+    }
+
+    /// Renames a clip; ⌘Z puts the old name back.
+    public func rename(_ id: Clip.ID, to name: String) {
+        guard var clip = clips.first(where: { $0.id == id }), clip.name != name else { return }
+        clip.name = name
+        replace(clip, actionName: "Rename Clip")
+    }
+
+    /// Saves `clip` over the stored one and registers the old one as its undo.
+    private func replace(_ clip: Clip, actionName: String) {
+        guard let old = clips.first(where: { $0.id == clip.id }), old != clip else { return }
+        update(clip)
+        registerUndo(actionName) { $0.replace(old, actionName: actionName) }
+    }
+
+    /// Registers an undo step when an undo group can take one (the app's event-based
+    /// grouping, or a group a test or a batch opened).
+    private func registerUndo(_ name: String, _ undo: @escaping @MainActor (ClipStore) -> Void) {
+        guard let undoManager, undoManager.groupsByEvent || undoManager.groupingLevel > 0 else { return }
+        undoManager.registerUndo(withTarget: self) { store in
+            MainActor.assumeIsolated { undo(store) }
+        }
+        undoManager.setActionName(name)
     }
 
     public func update(_ clip: Clip) {
@@ -55,7 +80,7 @@ public final class ClipStore {
         guard let old = clips.first(where: { $0.id == id }),
               old.inPoint != clip.inPoint || old.outPoint != clip.outPoint else { return clip }
         clip.exportedURL = nil
-        update(clip)
+        replace(clip, actionName: "Change Clip Times")
         return clip
     }
 

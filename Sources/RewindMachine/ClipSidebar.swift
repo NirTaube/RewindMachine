@@ -357,9 +357,7 @@ private struct ClipName: View {
         renaming = false
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != clip.name else { return }
-        var renamed = clip
-        renamed.name = trimmed
-        store.update(renamed)
+        store.rename(clip.id, to: trimmed)
     }
 }
 
