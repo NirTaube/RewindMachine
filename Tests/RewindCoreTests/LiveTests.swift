@@ -45,6 +45,13 @@ private func segment(_ i: Int, length: Double = 2) -> LiveSegment {
     }
 }
 
+@Suite struct LiveFormatTests {
+    @Test func labels() {
+        #expect(LiveFormat(width: 1920, height: 1080, fps: 60).label == "1920×1080 · 60 fps")
+        #expect(LiveFormat(width: 1920, height: 1080, fps: 59.94).label == "1920×1080 · 59.94 fps")
+    }
+}
+
 @Suite struct ReplayRangeTests {
     @Test func noMarksIsTheLastTenSeconds() {
         let r = ReplayRange.range(inPoint: nil, outPoint: nil, playhead: seconds(30))

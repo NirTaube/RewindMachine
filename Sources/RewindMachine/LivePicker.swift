@@ -86,17 +86,22 @@ private struct RecordingDot: View {
     }
 }
 
-/// Pick what to record, what to hear, and how far back to keep.
+/// Pick what to record, what to hear, and how far back to keep. The device list is live:
+/// a capture card appears the moment it is plugged in and goes when it is unplugged.
 struct LiveSourcePicker: View {
     @Environment(LiveController.self) private var live
+    @Environment(LiveDeviceMonitor.self) private var devices
     @Environment(AppUI.self) private var ui
     @AppStorage("liveBufferMinutes") private var bufferMinutes = 10
     @AppStorage("liveSystemAudio") private var systemAudio = true
-    @State private var displays: [LiveSourceOption] = []
-    @State private var cameras: [LiveSourceOption] = []
-    @State private var microphones: [AudioInputOption] = []
-    @State private var selected: LiveSourceOption?
+    @AppStorage("liveLastSource") private var lastSourceID = ""
+    @State private var selectedID: LiveSource?
     @State private var microphone: String?
+    @State private var format: LiveFormat?
+
+    private var selected: LiveSourceOption? { devices.all.first { $0.source == selectedID } }
+    private var cards: [LiveSourceOption] { devices.cameras.filter { $0.kind == .captureCard } }
+    private var cameras: [LiveSourceOption] { devices.cameras.filter { $0.kind == .camera } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -108,21 +113,41 @@ struct LiveSourcePicker: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            section("Screens", displays, symbol: "display")
-            section("Cameras and capture devices", cameras, symbol: "web.camera")
+            section("Capture cards", cards, symbol: "rectangle.connected.to.line.below",
+                    empty: "Plug in a capture card and it shows up here.")
+            section("Cameras", cameras, symbol: "web.camera", empty: "No cameras found.")
+            section("Screens", devices.displays, symbol: "display", empty: "No displays found.")
 
             Theme.stroke.frame(height: 1)
 
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow {
-                    label("Audio")
-                    if selected?.kind == .camera {
-                        Picker("Audio", selection: $microphone) {
-                            Text("No audio").tag(String?.none)
-                            ForEach(microphones) { Text($0.name).tag(Optional($0.uniqueID)) }
+                if let selected, selected.isDevice, !selected.formats.isEmpty {
+                    GridRow {
+                        label("Format")
+                        Picker("Format", selection: $format) {
+                            Text("As the device sends it · \(selected.detail)").tag(LiveFormat?.none)
+                            Divider()
+                            ForEach(selected.formats) { Text($0.label).tag(Optional($0)) }
                         }
                         .labelsHidden()
-                        .frame(maxWidth: 220)
+                        .frame(maxWidth: 260)
+                    }
+                }
+                GridRow {
+                    label("Audio")
+                    if let selected, selected.isDevice {
+                        Picker("Audio", selection: $microphone) {
+                            Text("No audio").tag(String?.none)
+                            if let own = selected.audioID {
+                                Text("\(selected.name) audio").tag(Optional(own))
+                                Divider()
+                            }
+                            ForEach(devices.microphones.filter { $0.uniqueID != selected.audioID }) {
+                                Text($0.name).tag(Optional($0.uniqueID))
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 260)
                     } else {
                         Toggle("Record what the Mac plays", isOn: $systemAudio)
                             .toggleStyle(.switch)
@@ -162,19 +187,35 @@ struct LiveSourcePicker: View {
             }
         }
         .padding(Theme.spacing)
-        .frame(width: 400)
-        .onAppear(perform: reload)
+        .frame(width: 420)
+        .animation(.snappy(duration: 0.2), value: devices.cameras)
+        .onAppear {
+            devices.refresh()
+            let last = devices.all.first { "\($0.source)" == lastSourceID }
+            // A card that is plugged in wins: it is why you'd go live with one attached.
+            if let option = last ?? cards.first ?? devices.all.first { select(option) }
+        }
+        .onChange(of: devices.justConnected) {
+            // Plugged in while the picker is open: select it.
+            if let id = devices.justConnected, let option = devices.cameras.first(where: { $0.source == .device(uniqueID: id) }) {
+                select(option)
+            }
+        }
+        .onChange(of: devices.all.map(\.source)) {
+            // The selected device was unplugged.
+            if selected == nil, let option = cards.first ?? devices.all.first { select(option) }
+        }
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ options: [LiveSourceOption], symbol: String) -> some View {
+    private func section(_ title: String, _ options: [LiveSourceOption], symbol: String, empty: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             label(title)
             if options.isEmpty {
-                Text("None found").font(Theme.caption).foregroundStyle(Theme.textTertiary).padding(.vertical, 4)
+                Text(empty).font(Theme.caption).foregroundStyle(Theme.textTertiary).padding(.vertical, 4)
             }
             ForEach(options) { option in
-                let isSelected = selected == option
+                let isSelected = selectedID == option.source
                 Button { select(option) } label: {
                     HStack(spacing: 10) {
                         Image(systemName: symbol)
@@ -182,6 +223,15 @@ struct LiveSourcePicker: View {
                             .foregroundStyle(isSelected ? Theme.accentEnd : Theme.textSecondary)
                             .frame(width: 20)
                         Text(option.name).font(Theme.body).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                        if option.audioID != nil {
+                            Image(systemName: "speaker.wave.2.fill")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Theme.textTertiary)
+                                .help("Carries its own audio")
+                        }
+                        if devices.justConnected.map({ option.source == .device(uniqueID: $0) }) ?? false {
+                            Tag(label: "New", color: Theme.success)
+                        }
                         Spacer(minLength: 8)
                         Text(option.detail).font(Theme.monoSmall).foregroundStyle(Theme.textTertiary)
                     }
@@ -198,6 +248,7 @@ struct LiveSourcePicker: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }
@@ -210,25 +261,23 @@ struct LiveSourcePicker: View {
             .foregroundStyle(Theme.textTertiary)
     }
 
-    private func reload() {
-        displays = LiveSources.displays()
-        cameras = LiveSources.cameras()
-        microphones = LiveSources.microphones()
-        if selected == nil, let first = displays.first ?? cameras.first { select(first) }
-    }
-
     private func select(_ option: LiveSourceOption) {
-        selected = option
-        if option.kind == .camera { microphone = LiveSources.defaultAudio(for: option, in: microphones) }
+        selectedID = option.source
+        format = nil
+        if option.isDevice { microphone = LiveSources.defaultAudio(for: option) }
     }
 
     private func start() {
         guard let selected else { return }
         ui.showLivePicker = false
-        let camera = selected.kind == .camera
-        let audio = camera ? microphone : nil
-        let system = !camera && systemAudio
+        lastSourceID = "\(selected.source)"
+        let audio = selected.isDevice ? microphone : nil
+        let system = !selected.isDevice && systemAudio
         let keep = LiveBufferLength.time(bufferMinutes)
-        Task { await live.start(selected.source, name: selected.name, audioDeviceID: audio, systemAudio: system, keep: keep) }
+        let format = selected.isDevice ? format : nil
+        Task {
+            await live.start(selected.source, name: selected.name, audioDeviceID: audio, systemAudio: system,
+                             format: format, keep: keep)
+        }
     }
 }
