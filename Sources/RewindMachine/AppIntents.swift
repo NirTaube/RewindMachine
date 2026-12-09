@@ -87,7 +87,7 @@ enum CaptionStyleChoice: String, AppEnum {
 struct AskRewindIntent: AppIntent {
     static let title: LocalizedStringResource = "Ask Rewind"
     static let description = IntentDescription("Tell Rewind Machine what to do in plain words, like “clip the last 30 seconds” or “top 3 highlights”.")
-    static let openAppWhenRun = true
+    static let supportedModes: IntentModes = .foreground
 
     @Parameter(title: "Request") var request: String
 
@@ -103,7 +103,7 @@ struct AskRewindIntent: AppIntent {
 struct OpenVideoIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Video"
     static let description = IntentDescription("Open a video file in Rewind Machine.")
-    static let openAppWhenRun = true
+    static let supportedModes: IntentModes = .foreground
 
     @Parameter(title: "Video", supportedContentTypes: [.movie, .video]) var file: IntentFile
 
