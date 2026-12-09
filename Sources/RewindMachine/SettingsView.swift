@@ -1,4 +1,5 @@
 import RewindCore
+import RewindIntelligence
 import SwiftUI
 
 /// ⌘, — today just AI: the cloud switch and the API keys people plug in themselves.
@@ -25,6 +26,7 @@ private struct AISettings: View {
                     .font(Theme.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
+            AskSettings()
             ForEach(AIProvider.allCases) { provider in
                 ProviderKeyRow(provider: provider)
             }
@@ -108,5 +110,27 @@ private struct ProviderKeyRow: View {
     private func show(_ text: String, error: Bool) {
         message = text
         isError = error
+    }
+}
+
+/// Which model answers the Ask bar.
+private struct AskSettings: View {
+    @Environment(Assistant.self) private var assistant
+    @Environment(AIKeys.self) private var keys
+
+    var body: some View {
+        Section("Ask Rewind (⌘K)") {
+            Toggle("Use Claude when cloud models are on", isOn: Binding(get: { assistant.preferCloud },
+                                                                     set: { assistant.setPreferCloud($0) }))
+                .disabled(!keys.cloudAllowed)
+            HStack {
+                Text("Answers with")
+                Spacer()
+                Text(assistant.plannerStatus).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.trailing)
+            }
+            Text("Exact commands (go to 1:02, clip the last 30 seconds, export all) always run instantly on this Mac, with no model.")
+                .font(Theme.caption)
+                .foregroundStyle(Theme.textTertiary)
+        }
     }
 }

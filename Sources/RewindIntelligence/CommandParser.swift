@@ -1,0 +1,130 @@
+import Foundation
+import RewindCore
+
+/// The Ask bar's instant path: exact, common commands understood without a model, in
+/// well under a frame. Anything it doesn't recognise goes to a planner.
+public enum CommandParser {
+    public struct Context: Sendable {
+        /// The clip open in the player, for "rename it", "export this", "delete it".
+        public var currentClip: UUID?
+        public var allClips: [UUID]
+        public init(currentClip: UUID? = nil, allClips: [UUID] = []) {
+            self.currentClip = currentClip
+            self.allClips = allClips
+        }
+    }
+
+    public static func parse(_ text: String, context: Context = Context()) -> [ActionCall]? {
+        let original = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var s = original.lowercased()
+        for filler in ["please ", "can you ", "could you ", "now "] where s.hasPrefix(filler) { s.removeFirst(filler.count) }
+        while s.hasSuffix(".") || s.hasSuffix("!") { s.removeLast() }
+        guard !s.isEmpty else { return nil }
+
+        switch s {
+        case "play": return [ActionCall("playback.play")]
+        case "pause", "stop": return [ActionCall("playback.pause")]
+        case "rewind", "replay", "instant replay": return [ActionCall("playback.rewind")]
+        case "mark in", "set in", "in": return [ActionCall("mark.in")]
+        case "mark out", "set out", "out": return [ActionCall("mark.out")]
+        case "clear marks", "clear", "clear selection": return [ActionCall("mark.clear")]
+        case "clip", "clip it", "clip that", "make clip", "make a clip": return [ActionCall("clip.make")]
+        case "loop", "loop it", "loop selection": return [ActionCall("playback.loop", ["on": true])]
+        case "stop looping", "no loop", "unloop": return [ActionCall("playback.loop", ["on": false])]
+        case "mute": return [ActionCall("playback.mute", ["on": true])]
+        case "unmute": return [ActionCall("playback.mute", ["on": false])]
+        case "analyze", "analyse", "analyze video", "analyze this", "transcribe", "detect scenes":
+            return [ActionCall("index.build", ["parts": s == "detect scenes" ? "shots" : "all"])]
+        case "export", "export it", "export this", "export clip":
+            if let id = context.currentClip { return [ActionCall("export.clips", ["ids": [.string(id.uuidString)]])] }
+            return nil
+        case "export all", "export all clips", "export everything":
+            guard !context.allClips.isEmpty else { return nil }
+            return [ActionCall("export.clips", ["ids": .array(context.allClips.map { .string($0.uuidString) })])]
+        case "delete", "delete it", "delete this", "delete clip":
+            if let id = context.currentClip { return [ActionCall("clip.delete", ["ids": [.string(id.uuidString)]])] }
+            return nil
+        default: break
+        }
+
+        // "rewind 10", "go back 10 seconds"
+        if let n = number(after: ["rewind ", "go back ", "back "], in: s) {
+            return [ActionCall("playback.rewind", ["seconds": .double(n)])]
+        }
+        // "clip the last 30 seconds", "last 2 minutes"
+        if let range = lastDuration(s) {
+            return [ActionCall("clip.make", ["in": .string("playhead-\(range)"), "out": "playhead"])]
+        }
+        // "go to 5:00", "jump to 1:02:03", "seek 90"
+        for prefix in ["go to ", "goto ", "jump to ", "seek to ", "seek ", "skip to "] where s.hasPrefix(prefix) {
+            let rest = String(s.dropFirst(prefix.count))
+            if TimeRef(rest) != nil { return [ActionCall("playback.seek", ["to": .string(rest)])] }
+        }
+        // "mark in at 1:02", "in at 1:02"
+        for (prefix, id) in [("mark in at ", "mark.in"), ("in at ", "mark.in"), ("mark out at ", "mark.out"), ("out at ", "mark.out")]
+        where s.hasPrefix(prefix) {
+            let rest = String(s.dropFirst(prefix.count))
+            if TimeRef(rest) != nil { return [ActionCall(id, ["at": .string(rest)])] }
+        }
+        // "clip 1:02 to 1:17", "from 1:02 to 1:17", "in 1:02 out 1:17", "1:02-1:17" is ambiguous with offsets, so not taken.
+        if let (a, b) = range(s) {
+            return [ActionCall("clip.make", ["in": .string(a), "out": .string(b)])]
+        }
+        // "rename to Goal", "rename it Goal", "call it Goal" (keeps the person's capitals)
+        for prefix in ["rename to ", "rename it to ", "rename it ", "call it ", "name it "] where s.hasPrefix(prefix) {
+            guard let id = context.currentClip else { return nil }
+            guard let r = original.range(of: prefix, options: .caseInsensitive) else { return nil }
+            let name = String(original[r.upperBound...])
+                .trimmingCharacters(in: CharacterSet(charactersIn: " \"'.!"))
+            guard !name.isEmpty else { return nil }
+            return [ActionCall("clip.rename", ["id": .string(id.uuidString), "name": .string(name)])]
+        }
+        // "speed 2", "2x"
+        if let n = number(after: ["speed ", "play at "], in: s.replacingOccurrences(of: "x", with: "")) {
+            return [ActionCall("playback.speed", ["rate": .double(n)])]
+        }
+        return nil
+    }
+
+    private static func number(after prefixes: [String], in s: String) -> Double? {
+        for prefix in prefixes where s.hasPrefix(prefix) {
+            var rest = String(s.dropFirst(prefix.count))
+            for unit in [" seconds", " second", " secs", " sec", "s"] where rest.hasSuffix(unit) { rest.removeLast(unit.count) }
+            if let n = Double(rest.trimmingCharacters(in: .whitespaces)), n > 0 { return n }
+        }
+        return nil
+    }
+
+    /// "last 30 seconds" → "30", "last 2 minutes" → "2:00", "last minute" → "1:00".
+    private static func lastDuration(_ s: String) -> String? {
+        guard let r = s.range(of: "last ") else { return nil }
+        let before = s[..<r.lowerBound].trimmingCharacters(in: .whitespaces)
+        guard ["", "clip", "clip the", "grab", "grab the", "save", "save the", "make a clip of the", "clip of the"].contains(before) else { return nil }
+        let words = s[r.upperBound...].split(separator: " ").map(String.init)
+        guard let first = words.first else { return nil }
+        if first.hasPrefix("minute") { return "1:00" }
+        if first.hasPrefix("second") { return nil }
+        guard let n = Int(first.replacingOccurrences(of: "s", with: "")), n > 0, n <= 3600 else { return nil }
+        let unit = words.count > 1 ? words[1] : "seconds"
+        if unit.hasPrefix("min") { return "\(n):00" }
+        return "\(n)"
+    }
+
+    /// Two times joined by "to": "clip 1:02 to 1:17", "from 0:10 to 0:20", "in 5 out 9".
+    private static func range(_ s: String) -> (String, String)? {
+        var rest = s
+        for prefix in ["clip from ", "clip ", "from ", "make a clip from ", "cut ", "cut from "] where rest.hasPrefix(prefix) {
+            rest = String(rest.dropFirst(prefix.count))
+            break
+        }
+        let separators = [" to ", " until ", " through ", " out "]
+        if rest.hasPrefix("in ") { rest = String(rest.dropFirst(3)) }
+        for sep in separators {
+            let parts = rest.components(separatedBy: sep)
+            guard parts.count == 2 else { continue }
+            let a = parts[0].trimmingCharacters(in: .whitespaces), b = parts[1].trimmingCharacters(in: .whitespaces)
+            if TimeRef(a) != nil, TimeRef(b) != nil, a != "in", b != "out" { return (a, b) }
+        }
+        return nil
+    }
+}

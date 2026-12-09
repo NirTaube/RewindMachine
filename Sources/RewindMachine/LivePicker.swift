@@ -9,6 +9,8 @@ final class AppUI {
     var showLivePicker = false
     /// The editor shows the live buffer (true) or the open file. Recording carries on either way.
     var showLive = true
+    /// The Ask bar (⌘K) over the editor.
+    var showAsk = false
 }
 
 /// Title bar, while recording but looking at a file or clip: the way back to live.

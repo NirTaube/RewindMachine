@@ -1,6 +1,7 @@
 import AppKit
 import RewindCore
 import RewindIndex
+import RewindIntelligence
 import SwiftUI
 
 @main
@@ -12,8 +13,9 @@ struct RewindMachineApp: App {
     @State private var live: LiveController
     @State private var ui: AppUI
     @State private var devices = LiveDeviceMonitor()
-    @State private var keys = AIKeys()
+    @State private var keys: AIKeys
     @State private var index: IndexController
+    @State private var assistant: Assistant
     /// Every operation, by id. Menus run these; so will the Ask bar, Shortcuts and agents.
     @State private var actions: ActionRegistry
 
@@ -27,6 +29,9 @@ struct RewindMachineApp: App {
         let live = LiveController(), ui = AppUI(), index = IndexController()
         let actions = AppActions.makeRegistry(player: player, store: store, exports: exports, live: live, ui: ui, index: index)
         actions.confirmer = ActionConfirmer.shared
+        let keys = AIKeys()
+        _keys = State(initialValue: keys)
+        _assistant = State(initialValue: Assistant(actions: actions, player: player, store: store, index: index, keys: keys))
         _player = State(initialValue: player)
         _store = State(initialValue: store)
         _exports = State(initialValue: exports)
@@ -50,6 +55,7 @@ struct RewindMachineApp: App {
                 .environment(keys)
                 .environment(actions)
                 .environment(index)
+                .environment(assistant)
                 .frame(minWidth: 1040, minHeight: 680)
                 .preferredColorScheme(.dark)
         }
@@ -61,6 +67,7 @@ struct RewindMachineApp: App {
         Settings {
             SettingsView()
                 .environment(keys)
+                .environment(assistant)
                 .preferredColorScheme(.dark)
         }
     }
@@ -129,6 +136,8 @@ struct ClipCommands: Commands {
             item("Show Last Export in Finder", "export.revealLast").keyboardShortcut("r", modifiers: [.command, .shift])
         }
         CommandMenu("AI") {
+            Button("Ask Rewind…") { ui.showAsk.toggle() }.keyboardShortcut("k", modifiers: .command)
+            Divider()
             if index.isRunning {
                 item("Stop Analyzing", "index.cancel").keyboardShortcut("a", modifiers: [.command, .option])
             } else {

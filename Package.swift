@@ -19,10 +19,13 @@ let package = Package(
         // What's in a video: cuts, transcript, sounds, loudness, and search over them.
         // Apple frameworks only (Speech, SoundAnalysis), all on device.
         .target(name: "RewindIndex", dependencies: ["RewindCore"]),
+        // The Ask bar's planners: instant commands, Apple's on-device model, and Claude
+        // through the person's own key when they turn cloud models on.
+        .target(name: "RewindIntelligence", dependencies: ["RewindCore", "RewindIndex"]),
         // SwiftUI app shell.
         .executableTarget(
             name: "RewindMachine",
-            dependencies: ["RewindCore", "RewindIndex"],
+            dependencies: ["RewindCore", "RewindIndex", "RewindIntelligence"],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
                               "-Xlinker", infoPlist]),
@@ -30,5 +33,6 @@ let package = Package(
         ),
         .testTarget(name: "RewindCoreTests", dependencies: ["RewindCore"]),
         .testTarget(name: "RewindIndexTests", dependencies: ["RewindIndex"]),
+        .testTarget(name: "RewindIntelligenceTests", dependencies: ["RewindIntelligence"]),
     ]
 )

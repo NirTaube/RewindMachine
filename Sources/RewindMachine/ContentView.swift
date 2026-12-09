@@ -75,6 +75,15 @@ struct ContentView: View {
         }
         .padding(Theme.spacing)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if ui.showAsk {
+                AskBar()
+                    .padding(.top, Theme.spacing * 2)
+                    .padding(.horizontal, Theme.spacing * 2)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: ui.showAsk)
     }
 
     private func open(_ url: URL) {
