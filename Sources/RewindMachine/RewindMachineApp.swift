@@ -168,6 +168,13 @@ struct ClipCommands: Commands {
                     Button(theme.name) { actions.run("theme.apply", ["theme": .string(theme.id)]) }
                 }
             }
+            Menu("Reframe Clip") {
+                Button("Vertical 9:16 (Reels, Shorts, TikTok)") { ui.showAsk = true; assistant.ask("make it vertical") }
+                Button("Square 1:1") { ui.showAsk = true; assistant.ask("make it square") }
+                Button("Portrait 4:5") { ui.showAsk = true; assistant.ask("make it 4:5") }
+                Divider()
+                Button("Original Shape") { actions.run("reframe.clear") }
+            }
             Button("Make Cover Image") {
                 ui.showAsk = true
                 assistant.ask("make a cover")

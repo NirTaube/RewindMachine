@@ -76,6 +76,16 @@ import Testing
         #expect(CommandParser.parse("use a theme that feels like a 90s broadcast") == nil)
     }
 
+    @Test func reframing() {
+        #expect(CommandParser.parse("make it vertical") == [ActionCall("reframe.set", ["aspect": "9:16"])])
+        #expect(CommandParser.parse("reframe for reels") == [ActionCall("reframe.set", ["aspect": "9:16"])])
+        #expect(CommandParser.parse("square") == [ActionCall("reframe.set", ["aspect": "1:1"])])
+        #expect(CommandParser.parse("crop to 4:5") == [ActionCall("reframe.set", ["aspect": "4:5"])])
+        #expect(CommandParser.parse("remove reframe") == [ActionCall("reframe.clear")])
+        #expect(CommandParser.parse("portrait") == nil)
+        #expect(CommandParser.parse("go to 1:02") == [ActionCall("playback.seek", ["to": "1:02"])])
+    }
+
     @Test func everythingElseGoesToAPlanner() {
         #expect(CommandParser.parse("the part where she says we're shipping Friday") == nil)
         #expect(CommandParser.parse("every big laugh") == nil)

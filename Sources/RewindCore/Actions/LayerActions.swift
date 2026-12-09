@@ -14,6 +14,8 @@ public enum LayerActions {
             ParameterSpec("seconds", .number, "How long it stays (default depends on the kind; omit for until the end)."),
         ]
 
+        registerReframe(r, player, store, clipParam)
+
         r.register(.init("layers.list", title: "Clip Layers", summary: "The titles, captions and pictures on a clip.",
                          risk: .read, parameters: [clipParam])) { args in
             let clip = try target(args, player, store)
@@ -84,6 +86,29 @@ public enum LayerActions {
             guard kept.count < clip.layers.count else { throw ActionError.invalidArgument("layer", "no layer matches \(which)") }
             store.setLayers(clip.id, kept, actionName: "Remove Layers")
             return ["removed": .int(Int64(clip.layers.count - kept.count)), "left": .int(Int64(kept.count))]
+        }
+    }
+
+    static func registerReframe(_ r: ActionRegistry, _ player: PlayerController, _ store: ClipStore, _ clipParam: ParameterSpec) {
+        r.register(.init("reframe.set", title: "Reframe",
+                         summary: "Crop a clip to 9:16 (Reels, Shorts, TikTok), 1:1, 4:5 or 16:9, following faces or the main subject. Exports re-encode.",
+                         risk: .costly,
+                         parameters: [.init("aspect", .string, "9:16, 1:1, 4:5 or 16:9.", required: true,
+                                            choices: Reframe.Aspect.allCases.map(\.rawValue)),
+                                      .init("follow", .boolean, "Follow the subject (default true); false keeps the crop centered."),
+                                      clipParam])) { args in
+            let clip = try target(args, player, store)
+            let raw = try args.requireString("aspect")
+            guard let aspect = Reframe.Aspect(rawValue: raw) else { throw ActionError.invalidArgument("aspect", "9:16, 1:1, 4:5 or 16:9") }
+            let reframe = try await Reframe.analyze(clip, aspect: aspect, follow: try args.bool("follow") ?? true)
+            store.setReframe(clip.id, reframe)
+            return ["aspect": .string(aspect.rawValue), "keys": .int(Int64(reframe.keys.count))]
+        }
+        r.register(.init("reframe.clear", title: "Remove Reframe", summary: "Put a clip back in its source's shape.",
+                         risk: .reversible, parameters: [clipParam])) { args in
+            let clip = try target(args, player, store)
+            store.setReframe(clip.id, nil)
+            return ["aspect": .null]
         }
     }
 

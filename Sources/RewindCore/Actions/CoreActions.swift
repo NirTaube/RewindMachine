@@ -277,6 +277,8 @@ public enum CoreActions {
         o["duration"] = .string(Timecode.duration(clip.duration))
         o["exported"] = clip.exportedURL.map { JSONValue.string($0.path) } ?? .null
         if !clip.layers.isEmpty { o["layers"] = .array(clip.layers.map { JSONValue.string($0.kind) }) }
+        if let theme = clip.theme { o["theme"] = .string(theme.name) }
+        if let reframe = clip.reframe { o["aspect"] = .string(reframe.aspect.rawValue) }
         return .object(o)
     }
 }

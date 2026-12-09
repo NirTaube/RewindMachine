@@ -39,7 +39,7 @@ public actor ClipExporter {
             options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
 
         let session: AVAssetExportSession
-        if clip.layers.isEmpty {
+        if !clip.needsRender {
             var preset = mode.preset
             if mode == .fast,
                await !AVAssetExportSession.compatibility(ofExportPreset: preset, with: asset, outputFileType: .mov) {
@@ -51,7 +51,7 @@ public actor ClipExporter {
             s.timeRange = clip.timeRange
             session = s
         } else {
-            // Burned-in layers need new pixels: always Exact, whatever the toolbar says.
+            // Burned-in layers and reframing need new pixels: always Exact, whatever the toolbar says.
             session = try await layeredSession(clip, asset)
         }
 
@@ -80,27 +80,64 @@ public actor ClipExporter {
         return destination
     }
 
-    /// Just the clip, starting at zero, with its layers rendered over the video.
+    /// Just the clip, starting at zero, cropped to its reframe and with its layers
+    /// rendered over the video.
     private func layeredSession(_ clip: Clip, _ asset: AVURLAsset) async throws -> AVAssetExportSession {
         let composition = AVMutableComposition()
+        var videoTrack: AVMutableCompositionTrack?
+        var transform = CGAffineTransform.identity
+        var natural = CGSize.zero
         for type in [AVMediaType.video, .audio] {
             for track in try await asset.loadTracks(withMediaType: type) {
                 guard let copy = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
                 else { continue }
                 try copy.insertTimeRange(clip.timeRange, of: track, at: .zero)
-                if type == .video { copy.preferredTransform = try await track.load(.preferredTransform) }
+                if type == .video, videoTrack == nil {
+                    transform = try await track.load(.preferredTransform)
+                    natural = try await track.load(.naturalSize)
+                    copy.preferredTransform = transform
+                    videoTrack = copy
+                }
             }
         }
         var video = try await AVVideoComposition.Configuration(for: composition)
+
+        if let reframe = clip.reframe, let videoTrack {
+            // The upright frame, then the moving crop: one transform per key, ramped between them.
+            let shown = CGRect(origin: .zero, size: natural).applying(transform)
+            let display = CGSize(width: abs(shown.width), height: abs(shown.height))
+            let upright = transform.concatenating(CGAffineTransform(translationX: -shown.minX, y: -shown.minY))
+            video.renderSize = reframe.cropSize(for: display)
+            func at(_ t: Double) -> CGAffineTransform {
+                let crop = reframe.cropRect(at: t, source: display)
+                return upright.concatenating(CGAffineTransform(translationX: -crop.minX, y: -crop.minY))
+            }
+            var layer = AVVideoCompositionLayerInstruction.Configuration(trackID: videoTrack.trackID)
+            let times = ([0] + reframe.keys.map { $0.time.time.seconds } + [clip.duration.seconds])
+                .filter { $0 >= 0 && $0 <= clip.duration.seconds }
+            layer.setTransform(at(0), at: .zero)
+            for (a, b) in zip(times, times.dropFirst()) where b > a {
+                let range = CMTimeRange(start: CMTime(seconds: a, preferredTimescale: 600),
+                                        end: CMTime(seconds: b, preferredTimescale: 600))
+                layer.addTransformRamp(.init(timeRange: range, start: at(a), end: at(b)))
+            }
+            let instruction = AVVideoCompositionInstruction.Configuration(
+                layerInstructions: [AVVideoCompositionLayerInstruction(configuration: layer)],
+                timeRange: CMTimeRange(start: .zero, duration: composition.duration))
+            video.instructions = [AVVideoCompositionInstruction(configuration: instruction)]
+        }
+
         let size = video.renderSize
-        let parent = CALayer(), videoLayer = CALayer()
-        parent.frame = CGRect(origin: .zero, size: size)
-        videoLayer.frame = parent.frame
-        parent.addSublayer(videoLayer)
-        parent.addSublayer(LayerRenderer.overlay(for: clip.layers, duration: clip.duration, size: size,
-                                                 begin: AVCoreAnimationBeginTimeAtZero, look: clip.look))
-        video.animationTool = AVVideoCompositionCoreAnimationTool(
-            configuration: .init(postProcessingAsVideoLayer: videoLayer, containingLayer: parent))
+        if !clip.layers.isEmpty {
+            let parent = CALayer(), videoLayer = CALayer()
+            parent.frame = CGRect(origin: .zero, size: size)
+            videoLayer.frame = parent.frame
+            parent.addSublayer(videoLayer)
+            parent.addSublayer(LayerRenderer.overlay(for: clip.layers, duration: clip.duration, size: size,
+                                                     begin: AVCoreAnimationBeginTimeAtZero, look: clip.look))
+            video.animationTool = AVVideoCompositionCoreAnimationTool(
+                configuration: .init(postProcessingAsVideoLayer: videoLayer, containingLayer: parent))
+        }
 
         guard let session = AVAssetExportSession(asset: composition, presetName: ExportMode.exact.preset) else {
             throw ExportError.cannotCreateSession

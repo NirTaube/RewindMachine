@@ -50,6 +50,7 @@ public enum CommandParser {
         if let call = highlights(s) { return [call] }
         if let call = layers(s, original: original, context: context) { return [call] }
         if let call = themeOrCover(s, original: original, context: context) { return [call] }
+        if let call = reframe(s, context: context) { return [call] }
         // "rewind 10", "go back 10 seconds"
         if let n = number(after: ["rewind ", "go back ", "back "], in: s) {
             return [ActionCall("playback.rewind", ["seconds": .double(n)])]
@@ -173,6 +174,27 @@ public enum CommandParser {
         var args: [String: JSONValue] = ["theme": .string(id)]
         if all { args["all"] = true } else if let c = clip["clip"] { args["ids"] = [c] }
         return ActionCall("theme.apply", args)
+    }
+
+    /// "make it vertical", "9:16", "reframe for reels", "square", "back to wide".
+    private static func reframe(_ s: String, context: Context) -> ActionCall? {
+        var clip: [String: JSONValue] = [:]
+        if let id = context.currentClip { clip["clip"] = .string(id.uuidString) }
+        if ["remove reframe", "undo reframe", "original shape", "original size", "back to original", "no crop", "uncrop"].contains(s) {
+            return ActionCall("reframe.clear", clip)
+        }
+        let rest = s.replacingOccurrences(of: "make it ", with: "").replacingOccurrences(of: "reframe ", with: "")
+            .replacingOccurrences(of: "crop ", with: "").replacingOccurrences(of: "to ", with: "")
+            .replacingOccurrences(of: "for ", with: "").trimmingCharacters(in: .whitespaces)
+        let aspect: String? = switch rest {
+        case "vertical", "9:16", "portrait 9:16", "tiktok", "reels", "shorts", "instagram reels", "youtube shorts", "a story", "stories": "9:16"
+        case "square", "1:1", "instagram": "1:1"
+        case "4:5", "portrait": "4:5"
+        case "16:9", "wide", "widescreen", "landscape", "youtube": "16:9"
+        default: nil
+        }
+        guard let aspect, rest != s || s.contains(":") || ["vertical", "square"].contains(s) else { return nil }
+        return ActionCall("reframe.set", clip.merging(["aspect": .string(aspect)]) { a, _ in a })
     }
 
     /// "find highlights", "top 3 highlights", "60 seconds of highlights", "sports highlights",

@@ -50,6 +50,14 @@ public final class ClipStore {
         replace(clip, actionName: actionName)
     }
 
+    /// Crops a clip to another shape, or back to the source's (nil). Undoable.
+    public func setReframe(_ id: Clip.ID, _ reframe: Reframe?) {
+        guard var clip = clips.first(where: { $0.id == id }), clip.reframe != reframe else { return }
+        clip.reframe = reframe
+        clip.exportedURL = nil
+        replace(clip, actionName: reframe == nil ? "Remove Reframe" : "Reframe")
+    }
+
     /// Styles clips with `theme` (nil goes back to Rewind), as one undo step.
     public func setTheme(_ ids: [Clip.ID], _ theme: ClipTheme?) {
         for id in ids {
