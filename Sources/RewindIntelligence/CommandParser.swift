@@ -49,6 +49,7 @@ public enum CommandParser {
 
         if let call = highlights(s) { return [call] }
         if let call = layers(s, original: original, context: context) { return [call] }
+        if let call = themeOrCover(s, original: original, context: context) { return [call] }
         // "rewind 10", "go back 10 seconds"
         if let n = number(after: ["rewind ", "go back ", "back "], in: s) {
             return [ActionCall("playback.rewind", ["seconds": .double(n)])]
@@ -141,6 +142,37 @@ public enum CommandParser {
             return ActionCall("layers.addImage", clip.merging(["path": .string(path)]) { a, _ in a })
         }
         return nil
+    }
+
+    /// "broadcast theme", "apply the neon theme to all clips", "use retro vhs", "make a cover",
+    /// "cover titled Big Win".
+    private static func themeOrCover(_ s: String, original: String, context: Context) -> ActionCall? {
+        var clip: [String: JSONValue] = [:]
+        if let id = context.currentClip { clip["clip"] = .string(id.uuidString) }
+
+        for prefix in ["make a cover titled ", "make cover titled ", "cover titled ", "make a cover called ", "cover called "]
+        where s.hasPrefix(prefix) {
+            guard let r = original.range(of: prefix, options: [.caseInsensitive, .anchored]) else { continue }
+            let title = String(original[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+            return ActionCall("cover.make", clip.merging(["title": .string(title)]) { a, _ in a })
+        }
+        if ["make a cover", "make cover", "cover", "make a thumbnail", "thumbnail", "make thumbnail"].contains(s) {
+            return ActionCall("cover.make", clip)
+        }
+
+        var words = s.split(separator: " ").map(String.init)
+        guard words.contains("theme") || words.first == "use" || words.first == "apply" else { return nil }
+        var all = false
+        if s.hasSuffix(" to all clips") || s.hasSuffix(" to everything") || s.hasSuffix(" to all") {
+            all = true
+            while let last = words.last, ["to", "all", "clips", "everything"].contains(last) { words.removeLast() }
+        }
+        words.removeAll { ["use", "apply", "the", "theme", "style", "a", "with", "look", "it", "this"].contains($0) }
+        let name = words.joined(separator: " ")
+        guard let id = ClipTheme.builtIn.first(where: { $0.name.lowercased() == name || $0.id == name })?.id else { return nil }
+        var args: [String: JSONValue] = ["theme": .string(id)]
+        if all { args["all"] = true } else if let c = clip["clip"] { args["ids"] = [c] }
+        return ActionCall("theme.apply", args)
     }
 
     /// "find highlights", "top 3 highlights", "60 seconds of highlights", "sports highlights",

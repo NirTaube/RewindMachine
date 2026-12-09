@@ -50,6 +50,16 @@ public final class ClipStore {
         replace(clip, actionName: actionName)
     }
 
+    /// Styles clips with `theme` (nil goes back to Rewind), as one undo step.
+    public func setTheme(_ ids: [Clip.ID], _ theme: ClipTheme?) {
+        for id in ids {
+            guard var clip = clips.first(where: { $0.id == id }), clip.theme != theme else { continue }
+            clip.theme = theme
+            if !clip.layers.isEmpty { clip.exportedURL = nil }
+            replace(clip, actionName: "Apply Theme")
+        }
+    }
+
     /// Saves `clip` over the stored one and registers the old one as its undo.
     private func replace(_ clip: Clip, actionName: String) {
         guard let old = clips.first(where: { $0.id == clip.id }), old != clip else { return }

@@ -100,7 +100,7 @@ private struct Stage: View {
     /// The previewed clip's layers, so titles and captions show while it plays.
     private var overlay: LayerOverlay? {
         guard let clip = player.previewedClip(in: store), !clip.layers.isEmpty else { return nil }
-        return LayerOverlay(layers: clip.layers, inPoint: clip.inPoint, duration: clip.duration)
+        return LayerOverlay(layers: clip.layers, inPoint: clip.inPoint, duration: clip.duration, theme: clip.theme)
     }
 
     var body: some View {

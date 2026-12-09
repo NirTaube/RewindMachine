@@ -41,7 +41,7 @@ public final class Assistant {
         "mark.set", "mark.in", "mark.out", "mark.clear", "mark.playRange",
         "clip.make", "clip.rename", "clip.trim", "clip.delete", "clip.preview",
         "export.clips", "index.build", "index.clipMatches", "highlights.make",
-        "captions.add", "layers.addText", "layers.remove",
+        "captions.add", "layers.addText", "layers.remove", "theme.apply", "theme.create", "cover.make",
     ]
 
     public init(actions: ActionRegistry, player: PlayerController, store: ClipStore, index: IndexController,

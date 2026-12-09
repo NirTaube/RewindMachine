@@ -14,6 +14,8 @@ public struct Clip: Identifiable, Codable, Equatable, Sendable {
     public var exportedURL: URL?
     /// Titles, captions and pictures burned in on export.
     public var layers: [Layer]
+    /// How those layers look. Nil is the built-in Rewind theme.
+    public var theme: ClipTheme?
 
     public init(
         id: UUID = UUID(),
@@ -23,7 +25,8 @@ public struct Clip: Identifiable, Codable, Equatable, Sendable {
         outPoint: CMTime,
         createdAt: Date = .now,
         exportedURL: URL? = nil,
-        layers: [Layer] = []
+        layers: [Layer] = [],
+        theme: ClipTheme? = nil
     ) {
         self.id = id
         self.name = name
@@ -33,9 +36,12 @@ public struct Clip: Identifiable, Codable, Equatable, Sendable {
         self.createdAt = createdAt
         self.exportedURL = exportedURL
         self.layers = layers
+        self.theme = theme
     }
 
     public var timeRange: CMTimeRange { CMTimeRange(start: inPoint, end: outPoint) }
+    /// The colors and font its layers are drawn with.
+    public var look: ClipLook { theme?.look ?? .rewind }
     public var duration: CMTime { outPoint - inPoint }
 }
 
@@ -62,7 +68,7 @@ public struct SourceRef: Codable, Equatable, Sendable {
 // CMTime is not Codable in the SDK. Store it losslessly as value/timescale/flags/epoch.
 extension Clip {
     private enum CodingKeys: String, CodingKey {
-        case id, name, source, inPoint, outPoint, createdAt, exportedURL, layers
+        case id, name, source, inPoint, outPoint, createdAt, exportedURL, layers, theme
     }
 
     private struct ClipTime: Codable {
@@ -89,7 +95,8 @@ extension Clip {
             outPoint: try c.decode(ClipTime.self, forKey: .outPoint).time,
             createdAt: try c.decode(Date.self, forKey: .createdAt),
             exportedURL: try c.decodeIfPresent(URL.self, forKey: .exportedURL),
-            layers: try c.decodeIfPresent([Layer].self, forKey: .layers) ?? []
+            layers: try c.decodeIfPresent([Layer].self, forKey: .layers) ?? [],
+            theme: try c.decodeIfPresent(ClipTheme.self, forKey: .theme)
         )
     }
 
@@ -103,5 +110,6 @@ extension Clip {
         try c.encode(createdAt, forKey: .createdAt)
         try c.encodeIfPresent(exportedURL, forKey: .exportedURL)
         if !layers.isEmpty { try c.encode(layers, forKey: .layers) }
+        try c.encodeIfPresent(theme, forKey: .theme)
     }
 }

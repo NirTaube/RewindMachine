@@ -146,7 +146,8 @@ public enum LayerRenderer {
         let h = size.height, margin = h * 0.06
         switch style {
         case .title:
-            let string = attributed(text, font: ClipLook.font(h * 0.085, heavy: true), color: look.text, align: .center)
+            let string = attributed(look.uppercaseTitles ? text.uppercased() : text, font: look.font(h * 0.085, heavy: true),
+                                    color: look.text, align: .center)
             let box = measure(string, width: size.width * 0.84)
             let layer = textLayer(string, size: box, scale: scale)
             layer.frame = place(box, placement, in: size, margin: margin)
@@ -157,7 +158,7 @@ public enum LayerRenderer {
             return layer
         case .lowerThird, .callout:
             let lower = style == .lowerThird
-            let string = attributed(text, font: ClipLook.font(h * (lower ? 0.042 : 0.036), heavy: lower),
+            let string = attributed(text, font: look.font(h * (lower ? 0.042 : 0.036), heavy: lower),
                                     color: look.text, align: .left)
             let pad = h * (lower ? 0.022 : 0.016), bar = lower ? h * 0.008 : 0
             let textSize = measure(string, width: size.width * 0.6)
@@ -187,7 +188,7 @@ public enum LayerRenderer {
         let h = size.height
         let width = size.width * 0.84
         let heavy = style != .classic
-        let font = ClipLook.font(h * (style == .bold ? 0.066 : 0.05), heavy: heavy)
+        let font = look.font(h * (style == .bold ? 0.066 : 0.05), heavy: heavy)
         let words = cue.words.map { style == .bold ? $0.text.uppercased() : $0.text }
         let stroke: CGColor? = style == .bold ? CGColor(gray: 0, alpha: 1) : nil
 
@@ -203,9 +204,10 @@ public enum LayerRenderer {
 
         let plain = line(highlighting: style == .karaoke ? -1 : nil)
         let textSize = measure(plain, width: width)
-        let pad = style == .classic ? h * 0.014 : 0
+        // A box needs more room at the sides than above and below, or the words touch its edge.
+        let padY = style == .classic ? h * 0.014 : 0, padX = style == .classic ? h * 0.026 : 0
         let container = CALayer()
-        let card = CGSize(width: textSize.width + pad * 2, height: textSize.height + pad * 2)
+        let card = CGSize(width: textSize.width + padX * 2, height: textSize.height + padY * 2)
         container.frame = place(card, .bottom, in: size, margin: h * 0.07)
         if style == .classic {
             container.backgroundColor = look.box
@@ -219,20 +221,20 @@ public enum LayerRenderer {
         if style == .karaoke, !cue.words.isEmpty {
             // One layer per spoken word, each showing the line lit up to that word.
             let base = textLayer(plain, size: textSize, scale: scale)
-            base.frame.origin = CGPoint(x: pad, y: pad)
+            base.frame.origin = CGPoint(x: padX, y: padY)
             container.addSublayer(base)
             for i in cue.words.indices {
                 let s = cue.words[i].start.time.seconds
                 let e = i + 1 < cue.words.count ? cue.words[i + 1].start.time.seconds : cue.end.time.seconds
                 guard e > s else { continue }
                 let lit = textLayer(line(highlighting: i), size: textSize, scale: scale)
-                lit.frame.origin = CGPoint(x: pad, y: pad)
+                lit.frame.origin = CGPoint(x: padX, y: padY)
                 timing.show(lit, from: s, to: e, fade: 0)
                 container.addSublayer(lit)
             }
         } else {
             let label = textLayer(plain, size: textSize, scale: scale)
-            label.frame.origin = CGPoint(x: pad, y: pad)
+            label.frame.origin = CGPoint(x: padX, y: padY)
             container.addSublayer(label)
         }
         return container

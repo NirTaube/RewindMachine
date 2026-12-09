@@ -29,7 +29,8 @@ struct RewindMachineApp: App {
 
         let player = PlayerController(), store = ClipStore(), exports = ExportQueue()
         let live = LiveController(), ui = AppUI(), index = IndexController()
-        let actions = AppActions.makeRegistry(player: player, store: store, exports: exports, live: live, ui: ui, index: index)
+        let actions = AppActions.makeRegistry(player: player, store: store, exports: exports, live: live, ui: ui, index: index,
+                                              themes: ClipThemes())
         actions.confirmer = ActionConfirmer.shared
         let keys = AIKeys()
         _keys = State(initialValue: keys)
@@ -162,6 +163,15 @@ struct ClipCommands: Commands {
                 assistant.ask("add captions")
             }
             .keyboardShortcut("c", modifiers: [.command, .shift])
+            Menu("Apply Theme") {
+                ForEach(ClipTheme.builtIn) { theme in
+                    Button(theme.name) { actions.run("theme.apply", ["theme": .string(theme.id)]) }
+                }
+            }
+            Button("Make Cover Image") {
+                ui.showAsk = true
+                assistant.ask("make a cover")
+            }
             Button("Add Title to Clip…") { ui.showAsk = true }
                 .help("Type “title Big Win”, “lower third Jane Doe, CEO” or “add logo ~/logo.png” in the Ask bar.")
             Divider()

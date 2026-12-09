@@ -8,9 +8,11 @@ import RewindIndex
 @MainActor
 enum AppActions {
     static func makeRegistry(player: PlayerController, store: ClipStore, exports: ExportQueue,
-                             live: LiveController, ui: AppUI, index: IndexController) -> ActionRegistry {
+                             live: LiveController, ui: AppUI, index: IndexController,
+                             themes: ClipThemes) -> ActionRegistry {
         let r = ActionRegistry()
         CoreActions.register(into: r, player: player, store: store)
+        ThemeActions.register(into: r, player: player, store: store, themes: themes)
         IndexActions.register(into: r, player: player, store: store, index: index)
         registerLiveAware(r, player, store, exports, live, ui)
         registerExport(r, player, store, exports)

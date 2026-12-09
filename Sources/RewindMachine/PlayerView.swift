@@ -29,6 +29,7 @@ struct LayerOverlay: Equatable {
     var layers: [Layer]
     var inPoint: CMTime
     var duration: CMTime
+    var theme: ClipTheme?
 }
 
 final class PlayerLayerView: NSView {
@@ -75,6 +76,7 @@ final class PlayerLayerView: NSView {
         layer.addSublayer(LayerRenderer.overlay(
             for: overlay.layers, duration: overlay.duration, size: rect.size,
             begin: start > 0 ? start : AVCoreAnimationBeginTimeAtZero,
+            look: overlay.theme?.look ?? .rewind,
             scale: window?.backingScaleFactor ?? 2))
         playerLayer.addSublayer(layer)
         synced = layer

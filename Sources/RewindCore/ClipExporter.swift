@@ -98,7 +98,7 @@ public actor ClipExporter {
         videoLayer.frame = parent.frame
         parent.addSublayer(videoLayer)
         parent.addSublayer(LayerRenderer.overlay(for: clip.layers, duration: clip.duration, size: size,
-                                                 begin: AVCoreAnimationBeginTimeAtZero))
+                                                 begin: AVCoreAnimationBeginTimeAtZero, look: clip.look))
         video.animationTool = AVVideoCompositionCoreAnimationTool(
             configuration: .init(postProcessingAsVideoLayer: videoLayer, containingLayer: parent))
 

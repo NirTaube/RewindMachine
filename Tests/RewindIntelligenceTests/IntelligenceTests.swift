@@ -64,6 +64,18 @@ import Testing
         #expect(CommandParser.parse("add title") == nil)
     }
 
+    @Test func themesAndCovers() {
+        let ctx = CommandParser.Context(currentClip: clip, allClips: [clip])
+        let id = JSONValue.string(clip.uuidString)
+        #expect(CommandParser.parse("broadcast theme") == [ActionCall("theme.apply", ["theme": "broadcast"])])
+        #expect(CommandParser.parse("use the retro vhs theme", context: ctx)
+            == [ActionCall("theme.apply", ["theme": "retro-vhs", "ids": [id]])])
+        #expect(CommandParser.parse("apply neon to all clips") == [ActionCall("theme.apply", ["theme": "neon", "all": true])])
+        #expect(CommandParser.parse("make a cover") == [ActionCall("cover.make")])
+        #expect(CommandParser.parse("cover titled Big Win") == [ActionCall("cover.make", ["title": "Big Win"])])
+        #expect(CommandParser.parse("use a theme that feels like a 90s broadcast") == nil)
+    }
+
     @Test func everythingElseGoesToAPlanner() {
         #expect(CommandParser.parse("the part where she says we're shipping Friday") == nil)
         #expect(CommandParser.parse("every big laugh") == nil)

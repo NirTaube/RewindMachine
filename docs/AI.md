@@ -376,6 +376,7 @@ A Clip Theme is a small bundle (`.rewindtheme`: JSON plus assets) that styles cl
 - **Made by AI:** "make it feel like a 90s sports broadcast" produces theme JSON through a `@Generable` theme type, plus generated assets where wanted. Or drop in a reference image and the theme takes its palette.
 - **Brand kit:** a theme with your logo and colors, applied to every export by default if you want.
 - **Apply to many:** `theme.apply` on a whole Highlights group in one step.
+- **Built (A6a):** six built-in themes (colors and an installed font), `theme.list` / `theme.apply` / `theme.create` (the Ask bar's planner makes themes from a description by choosing the colors and font), saved in `Themes.json`; each clip keeps a copy of its theme. Covers: `cover.make` picks the best frame with Vision's aesthetics score and draws the title in the theme. Looks (color grades), generated images and subject lift are still to come.
 
 ### What this is not
 
