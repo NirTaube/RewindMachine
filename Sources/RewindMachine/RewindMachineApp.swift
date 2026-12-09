@@ -10,6 +10,7 @@ struct RewindMachineApp: App {
     @State private var updater = SelfUpdater()
     @State private var live = LiveController()
     @State private var ui = AppUI()
+    @State private var devices = LiveDeviceMonitor()
 
     init() {
         // Lets `swift run` behave like a normal app (dock icon, key window).
@@ -28,6 +29,7 @@ struct RewindMachineApp: App {
                 .environment(updater)
                 .environment(live)
                 .environment(ui)
+                .environment(devices)
                 .frame(minWidth: 1040, minHeight: 680)
                 .preferredColorScheme(.dark)
         }

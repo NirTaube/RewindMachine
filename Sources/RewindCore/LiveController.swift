@@ -98,7 +98,8 @@ public final class LiveController {
 
     /// Starts recording `source`. Any previous buffer is discarded first.
     public func start(
-        _ source: LiveSource, name: String, audioDeviceID: String?, systemAudio: Bool, keep capacity: CMTime
+        _ source: LiveSource, name: String, audioDeviceID: String?, systemAudio: Bool,
+        format: LiveFormat? = nil, keep capacity: CMTime
     ) async {
         guard phase == .idle || phase == .stopped else { return }
         discard()
@@ -117,7 +118,8 @@ public final class LiveController {
         generation += 1
         let generation = generation
         let recorder = LiveRecorder(
-            config: .init(source: source, audioDeviceID: audioDeviceID, systemAudio: systemAudio, folder: folder),
+            config: .init(source: source, audioDeviceID: audioDeviceID, format: format, systemAudio: systemAudio,
+                          folder: folder),
             preview: previewLayer.sampleBufferRenderer
         ) { [weak self] event in
             Task { @MainActor in self?.handle(event, generation: generation) }
@@ -224,9 +226,12 @@ public final class LiveController {
             }
         case .segmentFailed(let index):
             arrive(index, nil)
-        case .failed(let message):
+        case .failed(let message), .sourceLost(let message):
+            guard phase == .recording else { return }
             lastError = message
             Task { await stop() }
+        case .audioLost(let message):
+            lastError = message
         }
     }
 

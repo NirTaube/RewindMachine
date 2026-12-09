@@ -14,12 +14,19 @@ final class LiveRecorder: NSObject, @unchecked Sendable {
         case segment(LiveSegment)
         case segmentFailed(index: Int)
         case failed(String)
+        /// The camera or card was unplugged (or stopped sending): recording has stopped and
+        /// every finished segment is kept.
+        case sourceLost(String)
+        /// The audio device went away; video keeps recording, silent.
+        case audioLost(String)
     }
 
     struct Configuration: Sendable {
         var source: LiveSource
         /// Camera and capture-card sources: the microphone or the card's audio. Nil records no audio.
         var audioDeviceID: String?
+        /// Camera and capture-card sources: the size and frame rate to ask for. Nil keeps the device's own.
+        var format: LiveFormat?
         /// Display sources: record what the Mac is playing (never Rewind Machine's own sound).
         var systemAudio: Bool
         var folder: URL
@@ -36,6 +43,7 @@ final class LiveRecorder: NSObject, @unchecked Sendable {
     private var stream: SCStream?
     private var session: AVCaptureSession?
     private var heartbeat: DispatchSourceTimer?
+    private var observers: [any NSObjectProtocol] = []
     private var fps: Double = 60
     private var withAudio = false
     private var stopped = false
@@ -88,6 +96,8 @@ final class LiveRecorder: NSObject, @unchecked Sendable {
             }
             current = nil
             lastFrame = nil
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+            observers = []
             return (self.stream, self.session, nextIndex)
         }
         try? await stream?.stopCapture()
@@ -162,10 +172,18 @@ final class LiveRecorder: NSObject, @unchecked Sendable {
         session.addOutput(video)
 
         var audioOn = false
-        if let micID = config.audioDeviceID, await AVCaptureDevice.requestAccess(for: .audio),
-           let mic = AVCaptureDevice(uniqueID: micID),
-           let micInput = try? AVCaptureDeviceInput(device: mic), session.canAddInput(micInput) {
-            session.addInput(micInput)
+        var mic: AVCaptureDevice?
+        if let micID = config.audioDeviceID, await AVCaptureDevice.requestAccess(for: .audio) {
+            if micID == device.uniqueID {
+                // A muxed card carries its sound on the same input: no second input to add.
+                mic = device
+            } else if let other = AVCaptureDevice(uniqueID: micID),
+                      let micInput = try? AVCaptureDeviceInput(device: other), session.canAddInput(micInput) {
+                session.addInput(micInput)
+                mic = other
+            }
+        }
+        if mic != nil {
             let audio = AVCaptureAudioDataOutput()
             // Same format the segments store, so the writer only re-packs samples.
             audio.audioSettings = SegmentWriter.audioSettings
@@ -175,7 +193,18 @@ final class LiveRecorder: NSObject, @unchecked Sendable {
                 audioOn = true
             }
         }
+        // The chosen size and rate. Set after the input joins the session (or the session's
+        // preset overrides it) and hold the lock until it is running, or it reverts.
+        var locked = false
+        if let format = config.format, let found = format.match(in: device),
+           (try? device.lockForConfiguration()) != nil {
+            locked = true
+            device.activeFormat = found.0
+            device.activeVideoMinFrameDuration = found.1
+            device.activeVideoMaxFrameDuration = found.1
+        }
         session.commitConfiguration()
+        watch(device: device, audio: mic, session: session)
 
         let frame = device.activeVideoMinFrameDuration
         let fps = frame.isNumeric && frame.seconds > 0 ? 1 / frame.seconds : 30
@@ -185,6 +214,31 @@ final class LiveRecorder: NSObject, @unchecked Sendable {
             self.withAudio = audioOn
         }
         session.startRunning() // blocks until running; we're off the main thread here
+        if locked { device.unlockForConfiguration() }
+    }
+
+    /// Unplugging the card (or its audio) mid-recording ends things cleanly instead of
+    /// leaving a frozen picture: open segments are closed so everything up to the last
+    /// frame stays in the buffer.
+    private func watch(device: AVCaptureDevice, audio: AVCaptureDevice?, session: AVCaptureSession) {
+        let center = NotificationCenter.default
+        let videoID = device.uniqueID, videoName = device.localizedName
+        let audioID = audio?.uniqueID, audioName = audio?.localizedName ?? "The audio device"
+        let lost = center.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification, object: nil,
+                                      queue: nil) { [weak self] note in
+            guard let self, let gone = (note.object as? AVCaptureDevice)?.uniqueID else { return }
+            if gone == videoID {
+                self.onEvent(.sourceLost("\(videoName) was disconnected. Recording stopped; everything up to that moment is still in the buffer."))
+            } else if gone == audioID {
+                self.onEvent(.audioLost("\(audioName) was disconnected. Recording continues without sound."))
+            }
+        }
+        let failed = center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session,
+                                        queue: nil) { [weak self] note in
+            let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
+            self?.onEvent(.sourceLost("\(videoName) stopped sending video (\(error?.localizedDescription ?? "capture error")). Recording stopped; the buffer is kept."))
+        }
+        queue.sync { observers = [lost, failed] }
     }
 
     // MARK: Samples (queue)
@@ -333,7 +387,8 @@ extension LiveRecorder: SCStreamOutput, SCStreamDelegate {
     }
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
-        onEvent(.failed(error.localizedDescription))
+        // Most often the display was unplugged or the screen locked.
+        onEvent(.sourceLost("Screen recording stopped (\(error.localizedDescription)). Everything up to that moment is still in the buffer."))
     }
 }
 
