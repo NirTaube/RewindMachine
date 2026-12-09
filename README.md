@@ -7,11 +7,13 @@ Open a video, scrub, mark in (**I**) and out (**O**), press **C**. The clip land
 Built with Swift 6.2, SwiftUI (Liquid Glass) and AVFoundation. No third-party dependencies. Requires macOS 26.
 
 ```sh
-swift run RewindMachine   # launch
+scripts/install.sh        # build, sign and install /Applications/RewindMachine.app
+swift run RewindMachine   # launch from the clone
 swift test                # tests
 open Package.swift        # open in Xcode
 ```
 
 - [PLAN.md](PLAN.md): product scope, architecture, milestones
 - [docs/OPTIMIZATION.md](docs/OPTIMIZATION.md): performance rules
+- The installed app updates itself from this clone: the update button pulls main and reruns `scripts/install.sh`. Keep the clone where it is.
 - Exports go to `~/Movies/Rewind Machine/`

@@ -2,8 +2,9 @@ import AppKit
 import Foundation
 import Observation
 
-/// Updates a copy of the app that runs from its git clone (`swift run`): checks whether
-/// origin/main has commits this build doesn't, and on request pulls, rebuilds and relaunches.
+/// Updates a copy of the app built from its git clone: checks whether origin/main has commits
+/// this build doesn't, and on request pulls, rebuilds and relaunches. A `swift run` build
+/// relaunches the new binary; the installed .app reruns `scripts/install.sh` and reopens itself.
 ///
 /// Cost: one `git fetch` of main in a child process every 15 minutes, plus one when the app
 /// comes back to the front if the last check is over 5 minutes old. Nothing runs on the main
@@ -61,7 +62,12 @@ final class SelfUpdater {
         guard let repo else { return }
         // HEAD at launch stands in for the running build's commit, so a pull made in the
         // terminal without a rebuild still offers the update.
-        launchCommit = await Shell.git(["rev-parse", "HEAD"], in: repo).trimmedOutput
+        // The installed .app records the commit it was built from.
+        if let built = Bundle.main.object(forInfoDictionaryKey: "RMGitCommit") as? String, built.count == 40 {
+            launchCommit = built
+        } else {
+            launchCommit = await Shell.git(["rev-parse", "HEAD"], in: repo).trimmedOutput
+        }
         await check()
     }
 
@@ -117,6 +123,17 @@ final class SelfUpdater {
             return fail("Couldn't fast-forward main. It may have local commits that aren't on origin.\n\(pull.output)")
         }
 
+        if Self.isAppBundle {
+            state = .updating(step: "Building")
+            let install = await Shell.run(["scripts/install.sh", "--no-launch"], in: repo, timeout: 1200)
+            guard install.ok else {
+                failureLog = install.output
+                return fail("The new code didn't install. This copy keeps running; the code is pulled, so fix it and update again.")
+            }
+            state = .updating(step: "Relaunching")
+            return relaunch(["/usr/bin/open", Bundle.main.bundleURL.path])
+        }
+
         state = .updating(step: "Building")
         let build = await Shell.run(["swift", "build", "--product", "RewindMachine"], in: repo, timeout: 900)
         guard build.ok else {
@@ -132,8 +149,11 @@ final class SelfUpdater {
         }
 
         state = .updating(step: "Relaunching")
-        relaunch(binary)
+        relaunch([binary.path])
     }
+
+    /// Running from a .app bundle (the installed copy) rather than a bare `swift run` binary.
+    private static var isAppBundle: Bool { Bundle.main.bundleURL.pathExtension == "app" }
 
     /// Dismisses a failure; the next check shows the button again if there's still an update.
     func dismissFailure() {
@@ -151,14 +171,15 @@ final class SelfUpdater {
         state = .failed(message)
     }
 
-    /// Starts a detached shell that waits for this process to exit and then opens the new
-    /// build, then quits normally (so the clip store and open windows close cleanly).
-    private func relaunch(_ binary: URL) {
+    /// Starts a detached shell that waits for this process to exit and then runs `command`
+    /// (the new binary, or `open` on the app), then quits normally so the clip store and open
+    /// windows close cleanly.
+    private func relaunch(_ command: [String]) {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; exec \"$0\""
+        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.1; done; exec \"$@\""
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", script, binary.path]
+        process.arguments = ["-c", script, "relaunch"] + command
         process.standardInput = FileHandle.nullDevice
         do {
             try process.run()
