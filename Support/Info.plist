@@ -7,6 +7,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Rewind Machine records your camera or capture card into a rolling buffer so you can rewind and clip while it keeps recording.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Rewind Machine transcribes videos on this Mac so you can find and clip moments by what is said.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Rewind Machine records sound with live video so your clips have audio.</string>
 </dict>

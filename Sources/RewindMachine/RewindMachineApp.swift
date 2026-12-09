@@ -1,5 +1,6 @@
 import AppKit
 import RewindCore
+import RewindIndex
 import SwiftUI
 
 @main
@@ -12,6 +13,7 @@ struct RewindMachineApp: App {
     @State private var ui: AppUI
     @State private var devices = LiveDeviceMonitor()
     @State private var keys = AIKeys()
+    @State private var index: IndexController
     /// Every operation, by id. Menus run these; so will the Ask bar, Shortcuts and agents.
     @State private var actions: ActionRegistry
 
@@ -22,8 +24,8 @@ struct RewindMachineApp: App {
         TypingGuard.install()
 
         let player = PlayerController(), store = ClipStore(), exports = ExportQueue()
-        let live = LiveController(), ui = AppUI()
-        let actions = AppActions.makeRegistry(player: player, store: store, exports: exports, live: live, ui: ui)
+        let live = LiveController(), ui = AppUI(), index = IndexController()
+        let actions = AppActions.makeRegistry(player: player, store: store, exports: exports, live: live, ui: ui, index: index)
         actions.confirmer = ActionConfirmer.shared
         _player = State(initialValue: player)
         _store = State(initialValue: store)
@@ -31,6 +33,7 @@ struct RewindMachineApp: App {
         _live = State(initialValue: live)
         _ui = State(initialValue: ui)
         _actions = State(initialValue: actions)
+        _index = State(initialValue: index)
     }
 
     var body: some Scene {
@@ -46,13 +49,14 @@ struct RewindMachineApp: App {
                 .environment(devices)
                 .environment(keys)
                 .environment(actions)
+                .environment(index)
                 .frame(minWidth: 1040, minHeight: 680)
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1440, height: 900)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
-        .commands { ClipCommands(actions: actions, updater: updater, live: live, ui: ui) }
+        .commands { ClipCommands(actions: actions, updater: updater, live: live, ui: ui, index: index) }
 
         Settings {
             SettingsView()
@@ -69,6 +73,7 @@ struct ClipCommands: Commands {
     let updater: SelfUpdater
     let live: LiveController
     let ui: AppUI
+    let index: IndexController
 
     private func item(_ title: String, _ id: String) -> some View {
         Button(title) { actions.run(id) }
@@ -122,6 +127,13 @@ struct ClipCommands: Commands {
             }
             .keyboardShortcut("e", modifiers: .command)
             item("Show Last Export in Finder", "export.revealLast").keyboardShortcut("r", modifiers: [.command, .shift])
+        }
+        CommandMenu("AI") {
+            if index.isRunning {
+                item("Stop Analyzing", "index.cancel").keyboardShortcut("a", modifiers: [.command, .option])
+            } else {
+                item("Analyze Video", "index.build").keyboardShortcut("a", modifiers: [.command, .option])
+            }
         }
     }
 }

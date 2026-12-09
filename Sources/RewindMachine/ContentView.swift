@@ -1,4 +1,5 @@
 import RewindCore
+import RewindIndex
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -8,6 +9,7 @@ struct ContentView: View {
     @Environment(ExportQueue.self) private var exports
     @Environment(LiveController.self) private var live
     @Environment(AppUI.self) private var ui
+    @Environment(IndexController.self) private var index
     @State private var importing = false
     @State private var selection: Set<Clip.ID> = []
     @State private var dropTargeted = false
@@ -50,6 +52,8 @@ struct ContentView: View {
         } message: { Text(live.lastError ?? "") }
         // Opening a file or a clip while live switches the editor to it; recording carries on.
         .onChange(of: player.source?.url) { if player.source != nil { ui.showLive = false } }
+        // The index follows the open file: a saved one loads at once.
+        .onChange(of: player.source?.url, initial: true) { index.open(player.source?.resolve()) }
         .onChange(of: player.previewedClipID) { if player.previewedClipID != nil { ui.showLive = false } }
         .onChange(of: live.phase) { old, new in if old == .idle, new != .idle { ui.showLive = true } }
         .onChange(of: ui.showLive) {

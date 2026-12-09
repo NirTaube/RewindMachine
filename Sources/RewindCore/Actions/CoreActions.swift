@@ -18,11 +18,11 @@ public enum CoreActions {
                     duration: player.duration, fps: player.fps)
     }
 
-    static func requireSource(_ player: PlayerController) throws {
+    public static func requireSource(_ player: PlayerController) throws {
         guard player.source != nil else { throw ActionError.unavailable("No video is open.") }
     }
 
-    static func resolve(_ ref: TimeRef, _ player: PlayerController) throws -> CMTime {
+    public static func resolve(_ ref: TimeRef, _ player: PlayerController) throws -> CMTime {
         do { return try TimeResolver.resolve(ref, in: timeContext(player)) } catch let e as TimeResolveError {
             throw ActionError.invalidArgument("time", e.description)
         }

@@ -16,15 +16,19 @@ let package = Package(
     targets: [
         // Media engine: models, playback math, thumbnails, export. No UI imports.
         .target(name: "RewindCore"),
+        // What's in a video: cuts, transcript, sounds, loudness, and search over them.
+        // Apple frameworks only (Speech, SoundAnalysis), all on device.
+        .target(name: "RewindIndex", dependencies: ["RewindCore"]),
         // SwiftUI app shell.
         .executableTarget(
             name: "RewindMachine",
-            dependencies: ["RewindCore"],
+            dependencies: ["RewindCore", "RewindIndex"],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
                               "-Xlinker", infoPlist]),
             ]
         ),
         .testTarget(name: "RewindCoreTests", dependencies: ["RewindCore"]),
+        .testTarget(name: "RewindIndexTests", dependencies: ["RewindIndex"]),
     ]
 )

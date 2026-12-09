@@ -1,5 +1,6 @@
 import AppKit
 import RewindCore
+import RewindIndex
 
 /// The app's actions: the engine's (`CoreActions`) plus export, live mode and window
 /// actions, with transport and marks following live mode the way the keys always have.
@@ -7,9 +8,10 @@ import RewindCore
 @MainActor
 enum AppActions {
     static func makeRegistry(player: PlayerController, store: ClipStore, exports: ExportQueue,
-                             live: LiveController, ui: AppUI) -> ActionRegistry {
+                             live: LiveController, ui: AppUI, index: IndexController) -> ActionRegistry {
         let r = ActionRegistry()
         CoreActions.register(into: r, player: player, store: store)
+        IndexActions.register(into: r, player: player, store: store, index: index)
         registerLiveAware(r, player, store, exports, live, ui)
         registerExport(r, player, store, exports)
         registerLive(r, store, exports, live, ui)

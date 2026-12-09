@@ -1,4 +1,5 @@
 import RewindCore
+import RewindIndex
 import SwiftUI
 
 /// The 28 pt strip along the bottom: what the app is doing and how it will cut.
@@ -19,6 +20,7 @@ struct StatusBar: View {
                     .contentTransition(.numericText())
             }
             LiveStatus()
+            IndexStatus()
             if let source = player.source {
                 Text("\(source.url.lastPathComponent) · \(Int(player.fps.rounded())) fps")
                     .font(Theme.monoSmall)
@@ -73,5 +75,41 @@ private struct LiveStatus: View {
             .lineLimit(1)
             .fixedSize()
         }
+    }
+}
+
+/// "Analyzing · Listening 42%" while the index builds; what was found once it's done.
+private struct IndexStatus: View {
+    @Environment(IndexController.self) private var index
+
+    var body: some View {
+        switch index.phase {
+        case .running(let what, let fraction):
+            Label("\(what) \(Int(fraction * 100))%", systemImage: "sparkles")
+                .font(Theme.caption)
+                .foregroundStyle(Theme.accentEnd)
+                .contentTransition(.numericText())
+        case .failed(let why):
+            Label("Analysis failed", systemImage: "exclamationmark.triangle")
+                .font(Theme.caption)
+                .foregroundStyle(Theme.danger)
+                .help(why)
+        case .idle:
+            if let summary {
+                Label(summary, systemImage: "sparkles")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                    .help(index.note ?? "Analyzed on this Mac")
+            }
+        }
+    }
+
+    private var summary: String? {
+        guard let i = index.index, !i.parts.isEmpty else { return nil }
+        var bits: [String] = []
+        if let shots = i.shots { bits.append("\(shots.count + 1) shots") }
+        if let words = i.words { bits.append("\(words.count) words") }
+        if let sounds = i.sounds { bits.append("\(sounds.count) sounds") }
+        return bits.joined(separator: " · ")
     }
 }
