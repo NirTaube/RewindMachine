@@ -108,11 +108,26 @@ public struct Reframe: Codable, Sendable, Equatable {
            let face = faces.max(by: { area($0.boundingBox.cgRect) < area($1.boundingBox.cgRect) }) {
             return flip(face.boundingBox.cgRect)
         }
-        if let saliency = try? await GenerateAttentionBasedSaliencyImageRequest().perform(on: image) {
-            let boxes = saliency.salientObjects.map(\.boundingBox.cgRect)
+        // Objectness first: its boxes hug the object. Attention saliency leans to the
+        // middle of the frame (a square on the left third came back near center), so it
+        // is only the fallback when no object stands out.
+        for request in [SaliencyKind.objectness, .attention] {
+            let boxes = await request.boxes(in: image)
             if let union = boxes.dropFirst().reduce(boxes.first, { $0?.union($1) }) { return flip(union) }
         }
         return nil
+    }
+
+    enum SaliencyKind {
+        case objectness, attention
+
+        func boxes(in image: CGImage) async -> [CGRect] {
+            let observation: SaliencyImageObservation? = switch self {
+            case .objectness: try? await GenerateObjectnessBasedSaliencyImageRequest().perform(on: image)
+            case .attention: try? await GenerateAttentionBasedSaliencyImageRequest().perform(on: image)
+            }
+            return observation?.salientObjects.map(\.boundingBox.cgRect) ?? []
+        }
     }
 
     static func area(_ r: CGRect) -> CGFloat { r.width * r.height }
