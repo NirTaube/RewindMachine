@@ -32,6 +32,40 @@ cp "$BIN" "$STAGE/Contents/MacOS/RewindMachine"
 # Resource bundles SwiftPM made for the targets, if any.
 for b in "$(dirname "$BIN")"/*.bundle; do [ -e "$b" ] && cp -R "$b" "$STAGE/Contents/Resources/"; done
 
+# App Intents metadata (Contents/Resources/Metadata.appintents). Shortcuts, Siri and
+# Spotlight only see the app's intents if the bundle has it. Xcode makes it in an
+# "Extract App Intents Metadata" step; swift build doesn't, so this runs the same tool
+# from Xcode's toolchain on what swift build left behind: the const-values files swiftc
+# already writes for the RewindMachine module, and its source file list. Nothing extra
+# is installed. If anything is missing the app still installs, just without Shortcuts.
+echo "==> Extracting App Intents metadata"
+OBJ="$(find "$ROOT/.build" -path '*Release*/RewindMachine-p.build/Objects-normal/*' \
+    -name RewindMachine.SwiftFileList 2>/dev/null | head -1)"
+AIMP="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
+if [ -n "$OBJ" ] && [ -n "$AIMP" ] && ls "$(dirname "$OBJ")"/*.swiftconstvalues >/dev/null 2>&1; then
+    OBJ_DIR="$(dirname "$OBJ")"
+    CONST_LIST="$ROOT/.build/bundle/RewindMachine.SwiftConstValuesFileList"
+    ls "$OBJ_DIR"/*.swiftconstvalues > "$CONST_LIST"
+    "$AIMP" --force --quiet-warnings \
+        --output "$STAGE/Contents/Resources" \
+        --toolchain-dir "$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")" \
+        --module-name RewindMachine \
+        --sdk-root "$(xcrun --show-sdk-path)" \
+        --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" \
+        --platform-family macOS \
+        --deployment-target 26.0 \
+        --target-triple "$(uname -m)-apple-macos26.0" \
+        --bundle-identifier "$BUNDLE_ID" \
+        --binary-file "$BIN" \
+        --source-file-list "$OBJ" \
+        --swift-const-vals-list "$CONST_LIST" 2>&1 | grep -v 'appintentsmetadataprocessor\[' || true
+fi
+if [ -f "$STAGE/Contents/Resources/Metadata.appintents/extract.actionsdata" ]; then
+    echo "    Metadata.appintents written"
+else
+    echo "    warning: no App Intents metadata; Shortcuts and Siri won't list Rewind Machine's actions"
+fi
+
 PLIST="$STAGE/Contents/Info.plist"
 cp Support/Info.plist "$PLIST"
 COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
