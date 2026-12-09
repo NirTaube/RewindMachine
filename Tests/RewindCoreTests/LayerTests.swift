@@ -119,7 +119,7 @@ private func cue(_ text: String, _ start: Double, _ end: Double) -> CaptionCue {
         let (r, _, _, _) = setup()
         await #expect(throws: ActionError.self) { _ = try await r.perform("layers.addText", ["text": "  "], caller: .assistant) }
         await #expect(throws: ActionError.self) {
-            _ = try await r.perform("layers.addImage", ["path": "/tmp/not-an-image-\(UUID()).png"], caller: .assistant)
+            _ = try await r.perform("layers.addImage", ["path": .string("/tmp/not-an-image-\(UUID()).png")], caller: .assistant)
         }
         await #expect(throws: ActionError.self) { _ = try await r.perform("layers.remove", ["layer": "captions"], caller: .assistant) }
     }

@@ -75,7 +75,7 @@ public actor ClipExporter {
             try FileManager.default.moveItem(at: temp, to: destination)
         }
         // Captions also go beside the movie as real subtitles (.srt).
-        try? Subtitles.writeSidecar(for: clip, beside: destination)
+        _ = try? Subtitles.writeSidecar(for: clip, beside: destination)
         progress?(1)
         return destination
     }
@@ -91,7 +91,7 @@ public actor ClipExporter {
                 if type == .video { copy.preferredTransform = try await track.load(.preferredTransform) }
             }
         }
-        let video = try await AVMutableVideoComposition.videoComposition(withPropertiesOf: composition)
+        var video = try await AVVideoComposition.Configuration(for: composition)
         let size = video.renderSize
         let parent = CALayer(), videoLayer = CALayer()
         parent.frame = CGRect(origin: .zero, size: size)
@@ -99,12 +99,13 @@ public actor ClipExporter {
         parent.addSublayer(videoLayer)
         parent.addSublayer(LayerRenderer.overlay(for: clip.layers, duration: clip.duration, size: size,
                                                  begin: AVCoreAnimationBeginTimeAtZero))
-        video.animationTool = AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: videoLayer, in: parent)
+        video.animationTool = AVVideoCompositionCoreAnimationTool(
+            configuration: .init(postProcessingAsVideoLayer: videoLayer, containingLayer: parent))
 
         guard let session = AVAssetExportSession(asset: composition, presetName: ExportMode.exact.preset) else {
             throw ExportError.cannotCreateSession
         }
-        session.videoComposition = video
+        session.videoComposition = AVVideoComposition(configuration: video)
         return session
     }
 }
