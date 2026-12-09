@@ -151,6 +151,13 @@ struct ClipCommands: Commands {
                 assistant.ask("find highlights")
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])
+            Button("Add Captions to Clip") {
+                ui.showAsk = true
+                assistant.ask("add captions")
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+            Button("Add Title to Clip…") { ui.showAsk = true }
+                .help("Type “title Big Win”, “lower third Jane Doe, CEO” or “add logo ~/logo.png” in the Ask bar.")
             Divider()
             if index.isRunning {
                 item("Stop Analyzing", "index.cancel").keyboardShortcut("a", modifiers: [.command, .option])

@@ -107,6 +107,6 @@ default:
           rewind run <action> [name=value…]  run one, e.g. rewind run playback.seek to=1:02:03
           rewind clip <in> <out> [name]      make a clip, e.g. rewind clip 1:02 1:17 Goal
 
-        Add to Claude Code:  claude mcp add rewind -- \(CommandLine.arguments[0]) mcp
+        Add to Claude Code:  claude mcp add rewind -- \(URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.path) mcp
         """)
 }

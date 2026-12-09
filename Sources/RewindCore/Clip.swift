@@ -12,6 +12,8 @@ public struct Clip: Identifiable, Codable, Equatable, Sendable {
     public var createdAt: Date
     /// Set once the clip has been exported to disk.
     public var exportedURL: URL?
+    /// Titles, captions and pictures burned in on export.
+    public var layers: [Layer]
 
     public init(
         id: UUID = UUID(),
@@ -20,7 +22,8 @@ public struct Clip: Identifiable, Codable, Equatable, Sendable {
         inPoint: CMTime,
         outPoint: CMTime,
         createdAt: Date = .now,
-        exportedURL: URL? = nil
+        exportedURL: URL? = nil,
+        layers: [Layer] = []
     ) {
         self.id = id
         self.name = name
@@ -29,6 +32,7 @@ public struct Clip: Identifiable, Codable, Equatable, Sendable {
         self.outPoint = max(inPoint, outPoint)
         self.createdAt = createdAt
         self.exportedURL = exportedURL
+        self.layers = layers
     }
 
     public var timeRange: CMTimeRange { CMTimeRange(start: inPoint, end: outPoint) }
@@ -58,10 +62,10 @@ public struct SourceRef: Codable, Equatable, Sendable {
 // CMTime is not Codable in the SDK. Store it losslessly as value/timescale/flags/epoch.
 extension Clip {
     private enum CodingKeys: String, CodingKey {
-        case id, name, source, inPoint, outPoint, createdAt, exportedURL
+        case id, name, source, inPoint, outPoint, createdAt, exportedURL, layers
     }
 
-    private struct StoredTime: Codable {
+    private struct ClipTime: Codable {
         var value: Int64
         var timescale: Int32
         var flags: UInt32
@@ -81,10 +85,11 @@ extension Clip {
             id: try c.decode(UUID.self, forKey: .id),
             name: try c.decode(String.self, forKey: .name),
             source: try c.decode(SourceRef.self, forKey: .source),
-            inPoint: try c.decode(StoredTime.self, forKey: .inPoint).time,
-            outPoint: try c.decode(StoredTime.self, forKey: .outPoint).time,
+            inPoint: try c.decode(ClipTime.self, forKey: .inPoint).time,
+            outPoint: try c.decode(ClipTime.self, forKey: .outPoint).time,
             createdAt: try c.decode(Date.self, forKey: .createdAt),
-            exportedURL: try c.decodeIfPresent(URL.self, forKey: .exportedURL)
+            exportedURL: try c.decodeIfPresent(URL.self, forKey: .exportedURL),
+            layers: try c.decodeIfPresent([Layer].self, forKey: .layers) ?? []
         )
     }
 
@@ -93,9 +98,10 @@ extension Clip {
         try c.encode(id, forKey: .id)
         try c.encode(name, forKey: .name)
         try c.encode(source, forKey: .source)
-        try c.encode(StoredTime(inPoint), forKey: .inPoint)
-        try c.encode(StoredTime(outPoint), forKey: .outPoint)
+        try c.encode(ClipTime(inPoint), forKey: .inPoint)
+        try c.encode(ClipTime(outPoint), forKey: .outPoint)
         try c.encode(createdAt, forKey: .createdAt)
         try c.encodeIfPresent(exportedURL, forKey: .exportedURL)
+        if !layers.isEmpty { try c.encode(layers, forKey: .layers) }
     }
 }

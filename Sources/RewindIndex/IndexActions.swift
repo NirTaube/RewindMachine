@@ -109,6 +109,34 @@ public enum IndexActions {
             return .array(made)
         }
         registerHighlights(r, player: player, store: store, index: index)
+
+        r.register(.init("captions.add", title: "Add Captions",
+                         summary: "Caption a clip from the transcript (burned in on export, plus a .srt beside it). Replaces its captions. Analyzes the video first if needed.",
+                         risk: .costly,
+                         parameters: [.init("style", .string, "classic (default), bold or karaoke.",
+                                            choices: Layer.CaptionStyle.allCases.map(\.rawValue)),
+                                      .init("clip", .clipID, "The clip (default: the one being previewed, else the newest).")])) { args in
+            var clip = try LayerActions.target(args, player, store)
+            let raw = try args.string("style") ?? "classic"
+            guard let style = Layer.CaptionStyle(rawValue: raw) else {
+                throw ActionError.invalidArgument("style", "classic, bold or karaoke")
+            }
+            if index.index?.words == nil {
+                guard player.source?.url == clip.source.url else {
+                    throw ActionError.unavailable("Open the clip's video and analyze it first, so there is a transcript.")
+                }
+                try await index.build(.speech, duration: player.duration)
+            }
+            guard let words = index.index?.words, player.source?.url == clip.source.url else {
+                throw ActionError.unavailable("No transcript for this clip's video yet.")
+            }
+            let cues = Captions.cues(words, in: clip.timeRange)
+            guard !cues.isEmpty else { throw ActionError.unavailable("Nobody speaks in this clip.") }
+            clip.layers.removeAll { $0.kind == "captions" }
+            clip.layers.append(Layer(.captions(cues, style: style)))
+            store.setLayers(clip.id, clip.layers, actionName: "Add Captions")
+            return LayerActions.json(clip.layers.last!, clip, player.fps)
+        }
     }
 
     // MARK: Highlights

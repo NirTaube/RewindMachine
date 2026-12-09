@@ -41,6 +41,15 @@ public final class ClipStore {
         replace(clip, actionName: "Rename Clip")
     }
 
+    /// Replaces a clip's titles, captions and pictures (undoable). Its export no longer
+    /// matches, so the clip goes back to "not exported".
+    public func setLayers(_ id: Clip.ID, _ layers: [Layer], actionName: String = "Change Layers") {
+        guard var clip = clips.first(where: { $0.id == id }), clip.layers != layers else { return }
+        clip.layers = layers
+        clip.exportedURL = nil
+        replace(clip, actionName: actionName)
+    }
+
     /// Saves `clip` over the stored one and registers the old one as its undo.
     private func replace(_ clip: Clip, actionName: String) {
         guard let old = clips.first(where: { $0.id == clip.id }), old != clip else { return }

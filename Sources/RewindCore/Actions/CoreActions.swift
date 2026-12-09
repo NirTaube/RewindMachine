@@ -10,6 +10,7 @@ public enum CoreActions {
         registerMarks(registry, player)
         registerClips(registry, player, store)
         registerSources(registry, player, store)
+        LayerActions.register(into: registry, player: player, store: store)
     }
 
     /// Where `TimeRef`s are resolved: the open file and the player's marks.
@@ -275,6 +276,7 @@ public enum CoreActions {
         o["out"] = .string(Timecode.editable(clip.outPoint, fps: fps))
         o["duration"] = .string(Timecode.duration(clip.duration))
         o["exported"] = clip.exportedURL.map { JSONValue.string($0.path) } ?? .null
+        if !clip.layers.isEmpty { o["layers"] = .array(clip.layers.map { JSONValue.string($0.kind) }) }
         return .object(o)
     }
 }

@@ -48,6 +48,7 @@ public enum CommandParser {
         }
 
         if let call = highlights(s) { return [call] }
+        if let call = layers(s, original: original, context: context) { return [call] }
         // "rewind 10", "go back 10 seconds"
         if let n = number(after: ["rewind ", "go back ", "back "], in: s) {
             return [ActionCall("playback.rewind", ["seconds": .double(n)])]
@@ -83,6 +84,61 @@ public enum CommandParser {
         // "speed 2", "2x"
         if let n = number(after: ["speed ", "play at "], in: s.replacingOccurrences(of: "x", with: "")) {
             return [ActionCall("playback.speed", ["rate": .double(n)])]
+        }
+        return nil
+    }
+
+    /// Captions, titles, lower thirds, callouts, logos, and taking them off again.
+    private static func layers(_ s: String, original: String, context: Context) -> ActionCall? {
+        var clip: [String: JSONValue] = [:]
+        if let id = context.currentClip { clip["clip"] = .string(id.uuidString) }
+
+        // "add captions", "caption it", "karaoke captions", "add bold subtitles"
+        let captionWords = ["captions", "caption it", "caption this", "caption", "subtitles", "subtitle it", "subtitle this"]
+        if let noun = captionWords.first(where: { s.hasSuffix($0) }) {
+            var rest = String(s.dropLast(noun.count)).split(separator: " ").map(String.init)
+            rest.removeAll { ["add", "put", "make", "the", "some", "on", "with", "it", "this"].contains($0) }
+            var args = clip
+            if let style = rest.first, ["classic", "bold", "karaoke"].contains(style) {
+                args["style"] = .string(style)
+                rest.removeFirst()
+            }
+            if rest.isEmpty { return ActionCall("captions.add", args) }
+        }
+        // "remove captions", "remove the title", "clear layers"
+        for prefix in ["remove ", "delete ", "clear ", "take off "] where s.hasPrefix(prefix) {
+            let what = s.dropFirst(prefix.count).replacingOccurrences(of: "the ", with: "")
+            let kind: String? = switch what {
+            case "captions", "subtitles": "captions"
+            case "title", "titles", "text", "lower third", "callout": "text"
+            case "logo", "watermark", "picture", "image", "pictures", "images": "image"
+            case "layers", "all layers", "everything on the clip": "all"
+            default: nil
+            }
+            if let kind { return ActionCall("layers.remove", clip.merging(["layer": .string(kind)]) { a, _ in a }) }
+        }
+        // "add title Big Win", "lower third Jane Doe, CEO", "callout watch the keeper"
+        let texts: [(String, String)] = [("add a title ", "title"), ("add title ", "title"), ("title ", "title"),
+                                         ("add a lower third ", "lowerThird"), ("add lower third ", "lowerThird"),
+                                         ("lower third ", "lowerThird"), ("add a callout ", "callout"),
+                                         ("add callout ", "callout"), ("callout ", "callout")]
+        for (prefix, style) in texts where s.hasPrefix(prefix) {
+            guard let r = original.range(of: prefix, options: [.caseInsensitive, .anchored]) else { continue }
+            var text = String(original[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+            if style == "lowerThird", let comma = text.firstIndex(of: ",") {
+                text = text[..<comma].trimmingCharacters(in: .whitespaces) + "\n"
+                    + text[text.index(after: comma)...].trimmingCharacters(in: .whitespaces)
+            }
+            guard !text.isEmpty else { return nil }
+            return ActionCall("layers.addText", clip.merging(["text": .string(text), "style": .string(style)]) { a, _ in a })
+        }
+        // "add logo ~/brand.png", "watermark /Users/me/logo.png"
+        for prefix in ["add logo ", "add a logo ", "add watermark ", "add a watermark ", "watermark ", "add picture ", "add image "]
+        where s.hasPrefix(prefix) {
+            guard let r = original.range(of: prefix, options: [.caseInsensitive, .anchored]) else { continue }
+            let path = String(original[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
+            guard path.hasPrefix("/") || path.hasPrefix("~") else { return nil }
+            return ActionCall("layers.addImage", clip.merging(["path": .string(path)]) { a, _ in a })
         }
         return nil
     }

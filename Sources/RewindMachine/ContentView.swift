@@ -94,13 +94,20 @@ struct ContentView: View {
 /// The video well. Shows the empty state with no file, and lights up while a file is dragged over.
 private struct Stage: View {
     @Environment(PlayerController.self) private var player
+    @Environment(ClipStore.self) private var store
     let dropTargeted: Bool
+
+    /// The previewed clip's layers, so titles and captions show while it plays.
+    private var overlay: LayerOverlay? {
+        guard let clip = player.previewedClip(in: store), !clip.layers.isEmpty else { return nil }
+        return LayerOverlay(layers: clip.layers, inPoint: clip.inPoint, duration: clip.duration)
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.radius)
         ZStack {
             Theme.surfaceInset
-            PlayerView(player: player.player)
+            PlayerView(player: player.player, overlay: overlay)
                 .opacity(player.source == nil ? 0 : 1)
             if player.source == nil || dropTargeted {
                 StageEmptyState(dropTargeted: dropTargeted)

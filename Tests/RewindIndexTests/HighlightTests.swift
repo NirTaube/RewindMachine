@@ -81,3 +81,33 @@ private func gameIndex() -> MediaIndex {
         #expect(top.title == "What a goal that is!")
     }
 }
+
+@Suite struct CaptionCueTests {
+    private func words(_ spoken: [(String, Double)]) -> [Word] {
+        spoken.map { Word($0.0, start: t($0.1), end: t($0.1 + 0.25)) }
+    }
+
+    @Test func breaksAtSentencesAndDropsFillers() {
+        let w = words([("So", 10), ("um", 10.3), ("we", 10.6), ("ship", 10.9), ("Friday.", 11.2),
+                       ("Then", 12), ("we", 12.3), ("celebrate", 12.6)])
+        let cues = Captions.cues(w, in: CMTimeRange(start: t(10), end: t(20)))
+        #expect(cues.map(\.text) == ["So we ship Friday.", "Then we celebrate"])
+        // Times are from the clip's start.
+        #expect(cues[0].start.time == t(0))
+        #expect(cues[1].start.time == t(2))
+        #expect(cues[0].end.time <= cues[1].start.time)
+    }
+
+    @Test func longRunsSplitIntoShortLines() {
+        let w = words((0..<20).map { ("word\($0)", Double($0) * 0.3) })
+        let cues = Captions.cues(w, in: CMTimeRange(start: .zero, end: t(10)))
+        #expect(cues.count >= 3)
+        #expect(cues.allSatisfy { $0.text.count <= 32 && $0.words.count <= 7 })
+    }
+
+    @Test func onlyWordsInsideTheClip() {
+        let w = words([("before", 1), ("inside", 5), ("after", 9)])
+        let cues = Captions.cues(w, in: CMTimeRange(start: t(4), end: t(8)))
+        #expect(cues.map(\.text) == ["inside"])
+    }
+}

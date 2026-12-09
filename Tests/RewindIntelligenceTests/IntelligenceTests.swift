@@ -50,6 +50,20 @@ import Testing
         #expect(CommandParser.parse("the part where she highlights the budget") == nil)
     }
 
+    @Test func layers() {
+        let ctx = CommandParser.Context(currentClip: clip, allClips: [clip])
+        let id = JSONValue.string(clip.uuidString)
+        #expect(CommandParser.parse("add captions") == [ActionCall("captions.add")])
+        #expect(CommandParser.parse("caption it", context: ctx) == [ActionCall("captions.add", ["clip": id])])
+        #expect(CommandParser.parse("add karaoke captions") == [ActionCall("captions.add", ["style": "karaoke"])])
+        #expect(CommandParser.parse("title Big Win") == [ActionCall("layers.addText", ["text": "Big Win", "style": "title"])])
+        #expect(CommandParser.parse("lower third Jane Doe, CEO")
+            == [ActionCall("layers.addText", ["text": "Jane Doe\nCEO", "style": "lowerThird"])])
+        #expect(CommandParser.parse("add logo ~/brand/logo.png") == [ActionCall("layers.addImage", ["path": "~/brand/logo.png"])])
+        #expect(CommandParser.parse("remove captions") == [ActionCall("layers.remove", ["layer": "captions"])])
+        #expect(CommandParser.parse("add title") == nil)
+    }
+
     @Test func everythingElseGoesToAPlanner() {
         #expect(CommandParser.parse("the part where she says we're shipping Friday") == nil)
         #expect(CommandParser.parse("every big laugh") == nil)

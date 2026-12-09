@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import QuartzCore
 import Foundation
 
 public enum ExportMode: String, CaseIterable, Codable, Sendable {
@@ -37,15 +38,22 @@ public actor ClipExporter {
             url: clip.source.resolve(),
             options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
 
-        var preset = mode.preset
-        if mode == .fast,
-           await !AVAssetExportSession.compatibility(ofExportPreset: preset, with: asset, outputFileType: .mov) {
-            preset = ExportMode.exact.preset // passthrough can't write this source into .mov
+        let session: AVAssetExportSession
+        if clip.layers.isEmpty {
+            var preset = mode.preset
+            if mode == .fast,
+               await !AVAssetExportSession.compatibility(ofExportPreset: preset, with: asset, outputFileType: .mov) {
+                preset = ExportMode.exact.preset // passthrough can't write this source into .mov
+            }
+            guard let s = AVAssetExportSession(asset: asset, presetName: preset) else {
+                throw ExportError.cannotCreateSession
+            }
+            s.timeRange = clip.timeRange
+            session = s
+        } else {
+            // Burned-in layers need new pixels: always Exact, whatever the toolbar says.
+            session = try await layeredSession(clip, asset)
         }
-        guard let session = AVAssetExportSession(asset: asset, presetName: preset) else {
-            throw ExportError.cannotCreateSession
-        }
-        session.timeRange = clip.timeRange
 
         let temp = destination.deletingLastPathComponent()
             .appending(path: ".\(UUID().uuidString).mov")
@@ -66,7 +74,37 @@ public actor ClipExporter {
         } else {
             try FileManager.default.moveItem(at: temp, to: destination)
         }
+        // Captions also go beside the movie as real subtitles (.srt).
+        try? Subtitles.writeSidecar(for: clip, beside: destination)
         progress?(1)
         return destination
+    }
+
+    /// Just the clip, starting at zero, with its layers rendered over the video.
+    private func layeredSession(_ clip: Clip, _ asset: AVURLAsset) async throws -> AVAssetExportSession {
+        let composition = AVMutableComposition()
+        for type in [AVMediaType.video, .audio] {
+            for track in try await asset.loadTracks(withMediaType: type) {
+                guard let copy = composition.addMutableTrack(withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
+                else { continue }
+                try copy.insertTimeRange(clip.timeRange, of: track, at: .zero)
+                if type == .video { copy.preferredTransform = try await track.load(.preferredTransform) }
+            }
+        }
+        let video = try await AVMutableVideoComposition.videoComposition(withPropertiesOf: composition)
+        let size = video.renderSize
+        let parent = CALayer(), videoLayer = CALayer()
+        parent.frame = CGRect(origin: .zero, size: size)
+        videoLayer.frame = parent.frame
+        parent.addSublayer(videoLayer)
+        parent.addSublayer(LayerRenderer.overlay(for: clip.layers, duration: clip.duration, size: size,
+                                                 begin: AVCoreAnimationBeginTimeAtZero))
+        video.animationTool = AVVideoCompositionCoreAnimationTool(postProcessingAsVideoLayer: videoLayer, in: parent)
+
+        guard let session = AVAssetExportSession(asset: composition, presetName: ExportMode.exact.preset) else {
+            throw ExportError.cannotCreateSession
+        }
+        session.videoComposition = video
+        return session
     }
 }
