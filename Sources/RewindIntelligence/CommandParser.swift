@@ -47,6 +47,7 @@ public enum CommandParser {
         default: break
         }
 
+        if let call = reelOrRecipe(s, original: original) { return [call] }
         if let call = highlights(s) { return [call] }
         if let call = layers(s, original: original, context: context) { return [call] }
         if let call = themeOrCover(s, original: original, context: context) { return [call] }
@@ -125,7 +126,7 @@ public enum CommandParser {
                                          ("lower third ", "lowerThird"), ("add a callout ", "callout"),
                                          ("add callout ", "callout"), ("callout ", "callout")]
         for (prefix, style) in texts where s.hasPrefix(prefix) {
-            guard let r = original.range(of: prefix, options: [.caseInsensitive, .anchored]) else { continue }
+            guard let r = original.range(of: prefix, options: .caseInsensitive) else { continue }
             var text = String(original[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
             if style == "lowerThird", let comma = text.firstIndex(of: ",") {
                 text = text[..<comma].trimmingCharacters(in: .whitespaces) + "\n"
@@ -137,7 +138,7 @@ public enum CommandParser {
         // "add logo ~/brand.png", "watermark /Users/me/logo.png"
         for prefix in ["add logo ", "add a logo ", "add watermark ", "add a watermark ", "watermark ", "add picture ", "add image "]
         where s.hasPrefix(prefix) {
-            guard let r = original.range(of: prefix, options: [.caseInsensitive, .anchored]) else { continue }
+            guard let r = original.range(of: prefix, options: .caseInsensitive) else { continue }
             let path = String(original[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
             guard path.hasPrefix("/") || path.hasPrefix("~") else { return nil }
             return ActionCall("layers.addImage", clip.merging(["path": .string(path)]) { a, _ in a })
@@ -153,7 +154,7 @@ public enum CommandParser {
 
         for prefix in ["make a cover titled ", "make cover titled ", "cover titled ", "make a cover called ", "cover called "]
         where s.hasPrefix(prefix) {
-            guard let r = original.range(of: prefix, options: [.caseInsensitive, .anchored]) else { continue }
+            guard let r = original.range(of: prefix, options: .caseInsensitive) else { continue }
             let title = String(original[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
             return ActionCall("cover.make", clip.merging(["title": .string(title)]) { a, _ in a })
         }
@@ -195,6 +196,42 @@ public enum CommandParser {
         }
         guard let aspect, rest != s || s.contains(":") || ["vertical", "square"].contains(s) else { return nil }
         return ActionCall("reframe.set", clip.merging(["aspect": .string(aspect)]) { a, _ in a })
+    }
+
+    /// "make a reel", "highlight reel", "save as recipe Podcast clips", "run recipe Podcast clips",
+    /// "recipes".
+    private static func reelOrRecipe(_ s: String, original: String) -> ActionCall? {
+        let reels = ["make a highlight reel", "export a highlight reel", "make a reel", "make reel", "export a reel",
+                     "export reel", "highlight reel", "reel"]
+        if let prefix = reels.first(where: { s == $0 || s.hasPrefix($0 + " with ") || s.hasPrefix($0 + " in ") }) {
+            guard let r = original.range(of: prefix, options: .caseInsensitive) else { return ActionCall("export.reel") }
+            var rest = String(original[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+            guard !rest.isEmpty else { return ActionCall("export.reel") }
+            // "with the Broadcast theme", "in retro vhs style"
+            for word in ["with ", "in "] where rest.lowercased().hasPrefix(word) { rest = String(rest.dropFirst(word.count)) }
+            if rest.lowercased().hasPrefix("the ") { rest = String(rest.dropFirst(4)) }
+            for word in [" theme", " style", " look"] where rest.lowercased().hasSuffix(word) { rest = String(rest.dropLast(word.count)) }
+            let theme = rest.trimmingCharacters(in: CharacterSet(charactersIn: " \"'.!"))
+            guard !theme.isEmpty else { return ActionCall("export.reel") }
+            return ActionCall("export.reel", ["theme": .string(theme)])
+        }
+        if ["recipes", "list recipes", "show recipes", "my recipes"].contains(s) { return ActionCall("recipe.list") }
+        func tail(after prefixes: [String]) -> String? {
+            for prefix in prefixes where s.hasPrefix(prefix) {
+                guard let r = original.range(of: prefix, options: .caseInsensitive) else { continue }
+                let name = String(original[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " \"'.!"))
+                if !name.isEmpty { return name }
+            }
+            return nil
+        }
+        if let name = tail(after: ["save as recipe ", "save this as recipe ", "save recipe ", "save this as a recipe called ",
+                                   "save as a recipe called ", "save as a recipe "]) {
+            return ActionCall("recipe.save", ["name": .string(name)])
+        }
+        if let name = tail(after: ["run recipe ", "run the recipe ", "do recipe "]) {
+            return ActionCall("recipe.run", ["name": .string(name)])
+        }
+        return nil
     }
 
     /// "find highlights", "top 3 highlights", "60 seconds of highlights", "sports highlights",

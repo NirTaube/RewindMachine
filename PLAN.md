@@ -65,6 +65,7 @@ Multi-track editing, transitions, effects, titles, audio mixing, color. This is 
 | Persistence | One `clips.json` in Application Support (`Codable`) | Tiny data, zero setup. No database. |
 | Build | Swift Package (`swift build`, `swift run`, `swift test`); Xcode opens `Package.swift` directly | Agents and CI can build without a checked-in `.xcodeproj`. Add an app-bundle target (Xcode project or XcodeGen) in milestone 5 for signing and an icon. |
 | Tests | Swift Testing (`@Test`) | Built into the toolchain. |
+| AI models | On-device Foundation Models and Apple PCC by default; Claude only as opt-in Director mode with the person's own key | Decided by nir 2026-12-08. Claude is called over plain HTTPS through `KeyedHTTPClient` (2026-12-09), so no Anthropic package was added after all. |
 
 ## 3. Architecture
 

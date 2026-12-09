@@ -22,6 +22,8 @@ public final class Assistant {
 
     public private(set) var phase: Phase = .idle
     public private(set) var proposal: Proposal?
+    /// The last plan or command that ran to the end, for "save as recipe".
+    public private(set) var lastDone: Proposal?
     /// Prefer Claude over the on-device model when cloud AI is on and a key is set.
     public private(set) var preferCloud: Bool
 
@@ -41,7 +43,7 @@ public final class Assistant {
         "mark.set", "mark.in", "mark.out", "mark.clear", "mark.playRange",
         "clip.make", "clip.rename", "clip.trim", "clip.delete", "clip.preview",
         "export.clips", "index.build", "index.clipMatches", "highlights.make",
-        "captions.add", "layers.addText", "layers.remove", "theme.apply", "theme.create", "cover.make", "reframe.set", "reframe.clear",
+        "captions.add", "layers.addText", "layers.remove", "theme.apply", "theme.create", "cover.make", "reframe.set", "reframe.clear", "export.reel", "recipe.run",
     ]
 
     public init(actions: ActionRegistry, player: PlayerController, store: ClipStore, index: IndexController,
@@ -84,6 +86,7 @@ public final class Assistant {
             task = Task {
                 do {
                     let results = try await actions.perform(p, caller: .assistant)
+                    if !p.calls.contains(where: { $0.action.hasPrefix("recipe.") }) { lastDone = p }
                     phase = .done(outcome(of: p, results))
                 } catch {
                     phase = .failed(error.localizedDescription)
@@ -126,6 +129,7 @@ public final class Assistant {
         task = Task {
             do {
                 let results = try await actions.perform(p, caller: .assistant)
+                if !p.calls.contains(where: { $0.action.hasPrefix("recipe.") }) { lastDone = p }
                 phase = .done(p.reply.isEmpty ? outcome(of: p, results) : p.reply)
             } catch {
                 phase = .failed(error.localizedDescription)
@@ -145,11 +149,26 @@ public final class Assistant {
     private func choosePlanner() -> Result<any Planner, PlannerError> {
         let claudeKey = keys.key(for: .anthropic, sendingTo: ClaudePlanner.endpoint)
         let onDeviceProblem = OnDevicePlanner.unavailableReason
-        if preferCloud, let claudeKey { return .success(ClaudePlanner(key: claudeKey)) }
+        if preferCloud, let claudeKey { return .success(director(claudeKey)) }
         if onDeviceProblem == nil { return .success(OnDevicePlanner()) }
-        if let claudeKey { return .success(ClaudePlanner(key: claudeKey)) }
+        if let claudeKey { return .success(director(claudeKey)) }
         return .failure(.unavailable((onDeviceProblem ?? "No model is available.")
             + " Or turn on cloud models and add a Claude key in Settings."))
+    }
+
+    /// What Director mode may look at before it plans. All read only; highlights.find
+    /// may analyze the video on this Mac first.
+    public static let lookActions = [
+        "state.get", "clip.list", "source.list", "index.status", "index.transcript", "index.search",
+        "index.sounds", "index.shots", "highlights.find", "theme.list", "layers.list",
+    ]
+
+    private func director(_ key: String) -> ClaudeDirector {
+        let specs = Self.lookActions.compactMap { actions.spec($0) }
+        let actions = actions
+        return ClaudeDirector(key: key, lookTools: specs) { id, args in
+            try await actions.perform(id, args, caller: .assistant, allowing: [.read, .costly])
+        }
     }
 
     func makeContext(_ request: String) -> PlanContext {

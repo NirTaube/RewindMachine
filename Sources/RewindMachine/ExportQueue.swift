@@ -25,6 +25,25 @@ final class ExportQueue {
 
     func export(_ clip: Clip, store: ClipStore) { start(clip, store: store) }
 
+    /// Joins `clips` into one movie named `name` in the export folder.
+    func reel(_ clips: [Clip], name: String, theme: ClipTheme?) async throws -> URL {
+        try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+        let named = Clip(name: name, source: clips[0].source, inPoint: .zero, outPoint: .zero)
+        let dest = ExportNaming.destination(for: named, in: Self.folder) {
+            self.reserved.contains($0) || FileManager.default.fileExists(atPath: $0.path)
+        }
+        reserved.insert(dest)
+        defer { reserved.remove(dest) }
+        do {
+            let url = try await exporter.exportReel(clips, to: dest, theme: theme)
+            lastExported = url
+            return url
+        } catch {
+            lastError = error.localizedDescription
+            throw error
+        }
+    }
+
     /// The clip as a file, for dragging it out of the app: its export if that still
     /// exists, otherwise it is exported now (joining an export already in flight).
     func file(for clip: Clip, store: ClipStore) async throws -> URL {

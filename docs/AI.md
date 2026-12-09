@@ -476,6 +476,8 @@ Each step is small PRs, one concern each, with `swift build` and `swift test` gr
 | A6 | **Themes and generation** | Clip Themes, AI theme creation, `ImageCreator`, subject lift, auto reframe, translated captions, covers | A5 |
 | A7 | **Director mode** | Multi-step plans, reels, Recipes and watch folders, PCC and optional Claude, taste learning | A2 to A6 |
 
+Status (2026-12-09): A0 to A7 are built. A7 shipped reels (`export.reel`), the Claude Director tool loop (looks with read-only actions, then one `propose_plan` the person accepts) and Recipes (`recipe.save/run/list/delete`). Watch folders and taste learning from A7 are not built yet.
+
 A0 and A4 also unblock testing: an agent can drive the engine through the CLI and check results without clicking.
 
 ### Moonshots, after A7

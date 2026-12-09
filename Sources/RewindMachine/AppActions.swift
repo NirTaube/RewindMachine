@@ -15,7 +15,7 @@ enum AppActions {
         ThemeActions.register(into: r, player: player, store: store, themes: themes)
         IndexActions.register(into: r, player: player, store: store, index: index)
         registerLiveAware(r, player, store, exports, live, ui)
-        registerExport(r, player, store, exports)
+        registerExport(r, player, store, exports, themes)
         registerLive(r, store, exports, live, ui)
         return r
     }
@@ -52,7 +52,31 @@ enum AppActions {
 
     // MARK: Export
 
-    private static func registerExport(_ r: ActionRegistry, _ player: PlayerController, _ store: ClipStore, _ exports: ExportQueue) {
+    private static func registerExport(_ r: ActionRegistry, _ player: PlayerController, _ store: ClipStore, _ exports: ExportQueue,
+                                       _ themes: ClipThemes) {
+        r.register(.init("export.reel", title: "Export Reel",
+                         summary: "Join clips into one movie, in the order given (a highlight reel), each with its titles, captions and reframe, in the first clip's shape. Re-encodes.",
+                         risk: .costly,
+                         parameters: [.init("ids", .clipIDs, "The clips, in order. Omit for every clip starting with ★ (highlights), oldest first."),
+                                      .init("name", .string, "The movie's name (default Reel)."),
+                                      .init("theme", .string, "Restyle every clip's layers with this theme (optional).")])) { args in
+            var clips: [Clip]
+            if let ids = try args.clipIDs("ids") {
+                clips = ids.compactMap { id in store.clips.first { $0.id == id } }
+            } else {
+                clips = store.clips.filter { $0.name.hasPrefix("★") }.reversed()
+            }
+            guard !clips.isEmpty else { throw ActionError.unavailable("No clips for a reel. Find highlights first, or name the clips.") }
+            guard clips.count <= 100 else { throw ActionError.invalidArgument("ids", "at most 100 clips") }
+            var theme: ClipTheme?
+            if let key = try args.string("theme") {
+                guard let t = themes.theme(key) else { throw ActionError.invalidArgument("theme", "no theme called \(key)") }
+                theme = t
+            }
+            let name = try args.string("name").flatMap { $0.isEmpty ? nil : $0 } ?? "Reel"
+            let url = try await exports.reel(clips, name: name, theme: theme)
+            return ["path": .string(url.path), "clips": .int(Int64(clips.count))]
+        }
         r.register(.init("export.clips", title: "Export Clips",
                          summary: "Write clips to ~/Movies/Rewind Machine. Fast copies frames losslessly; Exact re-encodes so the first frame is exact everywhere.",
                          risk: .costly,

@@ -36,6 +36,7 @@ struct RewindMachineApp: App {
         _keys = State(initialValue: keys)
         let assistant = Assistant(actions: actions, player: player, store: store, index: index, keys: keys)
         _assistant = State(initialValue: assistant)
+        RecipeActions.register(into: actions, assistant: assistant, book: RecipeBook(), player: player, store: store)
         // Claude and other agents (rewind mcp) and scripts (rewind run), over a local socket.
         let agents = AgentAccess(actions: actions)
         agents.start()
@@ -174,6 +175,10 @@ struct ClipCommands: Commands {
                 Button("Portrait 4:5") { ui.showAsk = true; assistant.ask("make it 4:5") }
                 Divider()
                 Button("Original Shape") { actions.run("reframe.clear") }
+            }
+            Button("Make Highlight Reel") {
+                ui.showAsk = true
+                assistant.ask("make a highlight reel")
             }
             Button("Make Cover Image") {
                 ui.showAsk = true

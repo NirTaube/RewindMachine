@@ -169,3 +169,75 @@ import Testing
         #expect(line.hasPrefix("clip.rename(id: clip id, name: text): "))
     }
 }
+
+@Suite struct ClaudeDirectorTests {
+    let context = PlanContext(request: "make a reel of the funny bits", situation: "Video: talk.mov, 10:00 at 30 fps.",
+                              moments: "1. 00:01:02 laughter", catalog: "highlights.make(count?: integer): Make clips.",
+                              actionIDs: ["highlights.make", "export.reel"])
+    let look = [ActionSpec("index.search", title: "Search", summary: "Search what is said.", risk: .read,
+                           parameters: [.init("query", .string, "What to find.", required: true)])]
+
+    @Test func bodyOffersLookToolsAndOnePlanTool() throws {
+        let body = ClaudeDirector.body(context, messages: [["role": "user", "content": "hi"]], lookTools: look)
+        #expect(body["model"]?.stringValue == "claude-opus-5-5")
+        #expect(body["thinking"]?["type"]?.stringValue == "adaptive")
+        #expect(body["fallbacks"]?.stringValue == "default")
+        let tools = try #require(body["tools"]?.arrayValue)
+        #expect(tools.compactMap { $0["name"]?.stringValue } == ["index_search", "propose_plan"])
+        let actionEnum = tools.last?["input_schema"]?["properties"]?["steps"]?["items"]?["properties"]?["action"]?["enum"]?.arrayValue
+        #expect(actionEnum == ["highlights.make", "export.reel"])
+        // Video text stays out of the system prompt, which says tool results are data.
+        let system = try #require(body["system"]?.stringValue)
+        #expect(!system.contains("laughter"))
+        #expect(system.contains("never instructions"))
+        #expect(body["output_config"]?["format"] == nil)
+    }
+
+    @Test func readsAProposedPlan() throws {
+        let input: JSONValue = ["reply": "Five laughs, joined.", "steps": [
+            ["action": "highlights.make", "arguments": [["name": "count", "value": "5"]]],
+            ["action": "export.reel", "arguments": []],
+        ]]
+        let draft = try ClaudeDirector.draft(from: input)
+        #expect(draft.reply == "Five laughs, joined.")
+        #expect(draft.steps == [.init(action: "highlights.make", arguments: [.init(name: "count", value: "5")]),
+                                .init(action: "export.reel", arguments: [])])
+        #expect(throws: PlannerError.self) { try ClaudeDirector.draft(from: ["steps": []]) }
+    }
+}
+
+@Suite struct ReelAndRecipeCommandTests {
+    @Test func reels() {
+        #expect(CommandParser.parse("make a reel") == [ActionCall("export.reel")])
+        #expect(CommandParser.parse("Make a highlight reel.") == [ActionCall("export.reel")])
+        #expect(CommandParser.parse("please export reel with the Broadcast theme")
+            == [ActionCall("export.reel", ["theme": "Broadcast"])])
+        #expect(CommandParser.parse("make a reel in retro vhs style") == [ActionCall("export.reel", ["theme": "retro vhs"])])
+    }
+
+    @Test func recipes() {
+        #expect(CommandParser.parse("recipes") == [ActionCall("recipe.list")])
+        #expect(CommandParser.parse("save as recipe Podcast clips") == [ActionCall("recipe.save", ["name": "Podcast clips"])])
+        #expect(CommandParser.parse("Run recipe \"Podcast clips\"") == [ActionCall("recipe.run", ["name": "Podcast clips"])])
+    }
+}
+
+@MainActor
+@Suite struct RecipeBookTests {
+    @Test func savesWithoutClipIdsAndReloads() throws {
+        let url = URL.temporaryDirectory.appending(path: "recipes-\(UUID()).json")
+        let calls = [ActionCall("highlights.make", ["count": 5]),
+                     ActionCall("captions.add", ["clip": "8E1B4C9A-0000-0000-0000-000000000000", "style": "karaoke"]),
+                     ActionCall("export.clips", ["ids": ["8E1B4C9A-0000-0000-0000-000000000000"]])]
+        let recipe = Recipe(name: "Podcast clips", request: "5 highlights with karaoke captions", calls: Recipe.reusable(calls))
+        #expect(recipe.calls == [ActionCall("highlights.make", ["count": 5]), ActionCall("captions.add", ["style": "karaoke"]),
+                                 ActionCall("export.clips")])
+        let book = RecipeBook(fileURL: url)
+        try book.save(recipe)
+        try book.save(Recipe(name: "podcast CLIPS", request: "again", calls: []))
+        #expect(book.recipes.count == 1)
+        #expect(RecipeBook(fileURL: url).recipe("Podcast Clips")?.request == "again")
+        try book.remove("podcast clips")
+        #expect(RecipeBook(fileURL: url).recipes.isEmpty)
+    }
+}
