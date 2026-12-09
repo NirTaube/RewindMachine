@@ -128,7 +128,7 @@ public final class ClipThemes {
     }
 
     /// "90s Sports Broadcast" → "90s-sports-broadcast".
-    public static func slug(_ name: String) -> String {
+    nonisolated public static func slug(_ name: String) -> String {
         let parts = name.lowercased().split { !$0.isLetter && !$0.isNumber }
         return parts.isEmpty ? "theme" : parts.joined(separator: "-")
     }
