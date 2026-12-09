@@ -119,6 +119,9 @@ public enum LayerRenderer {
         layer.isWrapped = true
         layer.contentsScale = scale
         layer.frame = CGRect(origin: .zero, size: size)
+        // Draw now: the export renderer (AVVideoCompositionCoreAnimationTool) never asks a
+        // CATextLayer to display, so without this exported text comes out blank.
+        layer.display()
         return layer
     }
 
