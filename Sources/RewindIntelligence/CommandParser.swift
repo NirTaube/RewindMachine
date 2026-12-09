@@ -47,6 +47,7 @@ public enum CommandParser {
         default: break
         }
 
+        if let call = highlights(s) { return [call] }
         // "rewind 10", "go back 10 seconds"
         if let n = number(after: ["rewind ", "go back ", "back "], in: s) {
             return [ActionCall("playback.rewind", ["seconds": .double(n)])]
@@ -84,6 +85,30 @@ public enum CommandParser {
             return [ActionCall("playback.speed", ["rate": .double(n)])]
         }
         return nil
+    }
+
+    /// "find highlights", "top 3 highlights", "60 seconds of highlights", "sports highlights",
+    /// "the best moments".
+    private static func highlights(_ s: String) -> ActionCall? {
+        let nouns = ["highlights", "highlight", "best moments", "best bits", "best parts"]
+        guard let noun = nouns.first(where: { s.hasSuffix($0) || s.contains($0 + " ") }) else { return nil }
+        var words = s.replacingOccurrences(of: noun, with: " ").split(separator: " ").map(String.init)
+        words.removeAll { ["find", "make", "get", "show", "me", "the", "top", "clip", "a", "of", "give", "auto", "some", "my"].contains($0) }
+        var args: [String: JSONValue] = [:]
+        if let p = words.firstIndex(where: { HighlightPresetName.all.contains($0) }) {
+            args["preset"] = .string(HighlightPresetName.canonical(words[p]))
+            words.remove(at: p)
+        }
+        if let n = words.first.flatMap({ Int($0) }), n > 0 {
+            let unit = words.count > 1 ? words[1] : ""
+            if unit.hasPrefix("sec") { args["totalSeconds"] = .double(Double(n)) }
+            else if unit.hasPrefix("min") { args["totalSeconds"] = .double(Double(n * 60)) }
+            else if unit.isEmpty { args["count"] = .int(Int64(min(n, 50))) }
+            else { return nil }
+            words.removeFirst(unit.isEmpty ? 1 : 2)
+        }
+        guard words.isEmpty else { return nil }
+        return ActionCall("highlights.make", args)
     }
 
     private static func number(after prefixes: [String], in s: String) -> Double? {
@@ -126,5 +151,23 @@ public enum CommandParser {
             if TimeRef(a) != nil, TimeRef(b) != nil, a != "in", b != "out" { return (a, b) }
         }
         return nil
+    }
+}
+
+/// The highlight presets as people say them (RewindIndex's `HighlightPreset` raw values).
+enum HighlightPresetName {
+    static let all: Set<String> = ["sports", "sport", "gaming", "game", "talk", "podcast", "vlog", "travel", "meeting",
+                                   "lecture", "music", "concert", "kids", "pets", "pet"]
+    static func canonical(_ word: String) -> String {
+        switch word {
+        case "sport": "sports"
+        case "game": "gaming"
+        case "podcast": "talk"
+        case "travel": "vlog"
+        case "lecture": "meeting"
+        case "concert": "music"
+        case "pets", "pet": "kids"
+        default: word
+        }
     }
 }

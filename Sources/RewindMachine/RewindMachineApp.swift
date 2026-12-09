@@ -62,7 +62,7 @@ struct RewindMachineApp: App {
         .defaultSize(width: 1440, height: 900)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
-        .commands { ClipCommands(actions: actions, updater: updater, live: live, ui: ui, index: index) }
+        .commands { ClipCommands(actions: actions, updater: updater, live: live, ui: ui, index: index, assistant: assistant) }
 
         Settings {
             SettingsView()
@@ -81,6 +81,7 @@ struct ClipCommands: Commands {
     let live: LiveController
     let ui: AppUI
     let index: IndexController
+    let assistant: Assistant
 
     private func item(_ title: String, _ id: String) -> some View {
         Button(title) { actions.run(id) }
@@ -137,6 +138,12 @@ struct ClipCommands: Commands {
         }
         CommandMenu("AI") {
             Button("Ask Rewind…") { ui.showAsk.toggle() }.keyboardShortcut("k", modifiers: .command)
+            Button("Find Highlights") {
+                // Through the Ask bar, so the person sees progress and what was made.
+                ui.showAsk = true
+                assistant.ask("find highlights")
+            }
+            .keyboardShortcut("h", modifiers: [.command, .shift])
             Divider()
             if index.isRunning {
                 item("Stop Analyzing", "index.cancel").keyboardShortcut("a", modifiers: [.command, .option])

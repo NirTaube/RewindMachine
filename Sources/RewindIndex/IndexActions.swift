@@ -108,6 +108,76 @@ public enum IndexActions {
             }
             return .array(made)
         }
+        registerHighlights(r, player: player, store: store, index: index)
+    }
+
+    // MARK: Highlights
+
+    private static func registerHighlights(_ r: ActionRegistry, player: PlayerController, store: ClipStore, index: IndexController) {
+        let params: [ParameterSpec] = [
+            .init("preset", .string, "What kind of video (default auto).", choices: HighlightPreset.allCases.map(\.rawValue)),
+            .init("count", .integer, "How many, default 5."),
+            .init("totalSeconds", .number, "Instead of count: about this many seconds in all (\"give me 60 seconds\")."),
+            .init("seconds", .number, "Length of each highlight (default depends on the preset)."),
+        ]
+        func find(_ args: ActionArguments) async throws -> (MediaIndex, [Highlight]) {
+            try CoreActions.requireSource(player)
+            if index.index?.loudness == nil || index.index?.sounds == nil {
+                // Highlights need the audio pass. Run it now (on this Mac, low priority).
+                try await index.build(.all, duration: player.duration)
+            }
+            guard let i = index.index else { throw ActionError.unavailable("This video couldn't be analyzed.") }
+            let presetText = try args.string("preset") ?? "auto"
+            guard let preset = HighlightPreset(rawValue: presetText.lowercased()) else {
+                throw ActionError.invalidArgument("preset", HighlightPreset.allCases.map(\.rawValue).joined(separator: ", "))
+            }
+            let count = try args.int("count").map { Int(min(50, max(1, $0))) }
+            let found = Highlights.detect(i, preset: preset, count: count, totalSeconds: try args.double("totalSeconds"),
+                                          seconds: try args.double("seconds"))
+            guard !found.isEmpty else { throw ActionError.unavailable("Nothing stood out in this video.") }
+            return (i, found)
+        }
+
+        r.register(.init("highlights.find", title: "Find Highlights",
+                         summary: "The best moments of the open video (loud reactions, laughter, cheering, bursts of talk, fast cuts), best first, without making clips. Analyzes the video first if needed.",
+                         risk: .costly, parameters: params)) { args in
+            let (_, found) = try await find(args)
+            let fps = player.fps
+            return .array(found.map { highlightJSON($0, fps) })
+        }
+        r.register(.init("highlights.make", title: "Make Highlight Clips",
+                         summary: "Find the best moments and make a clip of each, named after what is said or heard there. Analyzes the video first if needed.",
+                         risk: .costly, parameters: params)) { args in
+            let (_, found) = try await find(args)
+            guard let source = player.source else { throw ActionError.unavailable("No video is open.") }
+            var made: [JSONValue] = []
+            for h in found.sorted(by: { $0.start < $1.start }) {
+                let inPoint = TimeResolver.snapToFrame(h.start, fps: player.fps)
+                let outPoint = TimeResolver.snapToFrame(h.end, fps: player.fps)
+                guard outPoint - inPoint >= player.frameDuration else { continue }
+                let clip = store.add(source: source, inPoint: inPoint, outPoint: outPoint)
+                store.rename(clip.id, to: "★ " + h.title)
+                var json = CoreActions.clipJSON(store.clips.first { $0.id == clip.id } ?? clip, player)
+                if case .object(var o) = json {
+                    o["reason"] = .string(h.reason)
+                    o["score"] = .double((h.score * 100).rounded() / 100)
+                    json = .object(o)
+                }
+                made.append(json)
+            }
+            return .array(made)
+        }
+    }
+
+    static func highlightJSON(_ h: Highlight, _ fps: Double) -> JSONValue {
+        .object([
+            "in": .string(Timecode.editable(h.start, fps: fps)),
+            "out": .string(Timecode.editable(h.end, fps: fps)),
+            "peak": .string(Timecode.editable(h.peak, fps: fps)),
+            "score": .double((h.score * 100).rounded() / 100),
+            "reason": .string(h.reason),
+            "title": .string(h.title),
+        ])
     }
 
     /// A short clip name from what was said or heard.

@@ -2,6 +2,7 @@ import AppKit
 import CoreMedia
 import Observation
 import RewindCore
+import RewindIndex
 import SwiftUI
 
 /// The timeline card: header (zoom, magnet, Detect scenes, selection), the scrubber, and
@@ -154,10 +155,13 @@ struct Viewport: Equatable {
 struct ScrubberView: View {
     @Environment(PlayerController.self) private var player
     @Environment(ClipStore.self) private var store
+    @Environment(IndexController.self) private var index
     let viewport: Viewport
     let cuts: [CMTime]
     let snapping: Bool
     @State private var peaks: [Float] = []
+    /// Highlight score per half second, once the video is analyzed.
+    @State private var heat: [Float] = []
     /// Set for the length of one click or drag: true when it began with Shift held.
     @State private var selecting: Bool?
 
@@ -180,6 +184,11 @@ struct ScrubberView: View {
                     Filmstrip(viewport: viewport, cuts: cuts)
                         .frame(height: layout.stripHeight)
                         .offset(y: layout.stripY)
+                    if !heat.isEmpty {
+                        HeatStrip(viewport: viewport, heat: heat)
+                            .frame(height: 4)
+                            .offset(y: layout.stripY + layout.stripHeight - 4)
+                    }
                     if layout.hasWaveform {
                         WaveformLane(viewport: viewport, peaks: peaks)
                             .frame(height: layout.waveHeight)
@@ -216,6 +225,11 @@ struct ScrubberView: View {
             peaks = []
             guard let url = player.source?.url else { return }
             peaks = await AppWaveform.shared.peaks(url: url, count: 4_000)
+        }
+        .task(id: index.index?.updatedAt) {
+            // Off the main thread (a few ms per hour of video); redone only when the analysis changes.
+            guard let i = index.index else { heat = []; return }
+            heat = await Task.detached(priority: .utility) { Highlights.curve(i) }.value
         }
     }
 
@@ -372,6 +386,38 @@ private struct StripKey: Equatable {
 }
 
 /// Audio peaks as 2 pt bars every 4 pt, in an inset well.
+/// The highlight score along the bottom of the filmstrip: brighter is more worth clipping.
+private struct HeatStrip: View {
+    let viewport: Viewport
+    let heat: [Float]
+
+    var body: some View {
+        Canvas { context, size in
+            let total = viewport.duration.seconds
+            guard total > 0, !heat.isEmpty else { return }
+            let startFraction = viewport.start.seconds / total
+            let lengthFraction = viewport.length.seconds / total
+            let top = heat.max() ?? 0
+            guard top > 0 else { return }
+            var x: CGFloat = 0
+            while x < size.width {
+                let f0 = startFraction + lengthFraction * Double(x / size.width)
+                let f1 = startFraction + lengthFraction * Double((x + 3) / size.width)
+                let i0 = min(heat.count - 1, max(0, Int(f0 * Double(heat.count))))
+                let i1 = min(heat.count - 1, max(i0, Int(f1 * Double(heat.count))))
+                let level = Double((heat[i0...i1].max() ?? 0) / top)
+                if level > 0.2 {
+                    context.fill(Path(CGRect(x: x, y: 0, width: 3, height: size.height)),
+                                 with: .color(Theme.heat.opacity(level * level)))
+                }
+                x += 3
+            }
+        }
+        .allowsHitTesting(false)
+        .help("Highlights: brighter is more worth clipping. AI ▸ Find Highlights makes clips of the best.")
+    }
+}
+
 private struct WaveformLane: View {
     let viewport: Viewport
     let peaks: [Float]

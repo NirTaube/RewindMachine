@@ -84,6 +84,8 @@ enum Theme {
     static let wellFill = Color.white.opacity(0.04)
     static let track = Color.white.opacity(0.1)
     static let sceneCut = Color.white.opacity(0.55)
+    /// Highlight heat strip along the filmstrip (opacity carries the score).
+    static let heat = clipMagenta
     static let viewportFill = Color.white.opacity(0.12)
     static let viewportStroke = Color.white.opacity(0.6)
     static let dropShadow = Color.black.opacity(0.4)

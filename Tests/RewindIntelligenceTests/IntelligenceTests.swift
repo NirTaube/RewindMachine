@@ -40,6 +40,16 @@ import Testing
             == [ActionCall("clip.delete", ["ids": [.string(clip.uuidString)]])])
     }
 
+    @Test func highlights() {
+        #expect(CommandParser.parse("find highlights") == [ActionCall("highlights.make")])
+        #expect(CommandParser.parse("the best moments") == [ActionCall("highlights.make")])
+        #expect(CommandParser.parse("top 3 highlights") == [ActionCall("highlights.make", ["count": 3])])
+        #expect(CommandParser.parse("give me 60 seconds of highlights")
+            == [ActionCall("highlights.make", ["totalSeconds": .double(60)])])
+        #expect(CommandParser.parse("podcast highlights") == [ActionCall("highlights.make", ["preset": "talk"])])
+        #expect(CommandParser.parse("the part where she highlights the budget") == nil)
+    }
+
     @Test func everythingElseGoesToAPlanner() {
         #expect(CommandParser.parse("the part where she says we're shipping Friday") == nil)
         #expect(CommandParser.parse("every big laugh") == nil)

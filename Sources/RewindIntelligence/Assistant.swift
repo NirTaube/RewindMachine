@@ -40,7 +40,7 @@ public final class Assistant {
         "playback.seek", "playback.play", "playback.pause", "playback.loop", "playback.speed",
         "mark.set", "mark.in", "mark.out", "mark.clear", "mark.playRange",
         "clip.make", "clip.rename", "clip.trim", "clip.delete", "clip.preview",
-        "export.clips", "index.build", "index.clipMatches",
+        "export.clips", "index.build", "index.clipMatches", "highlights.make",
     ]
 
     public init(actions: ActionRegistry, player: PlayerController, store: ClipStore, index: IndexController,
@@ -82,8 +82,8 @@ public final class Assistant {
             phase = .thinking("Doing it")
             task = Task {
                 do {
-                    _ = try await actions.perform(p, caller: .assistant)
-                    phase = .done(summary(of: p))
+                    let results = try await actions.perform(p, caller: .assistant)
+                    phase = .done(outcome(of: p, results))
                 } catch {
                     phase = .failed(error.localizedDescription)
                 }
@@ -124,8 +124,8 @@ public final class Assistant {
         phase = .thinking("Doing it")
         task = Task {
             do {
-                _ = try await actions.perform(p, caller: .assistant)
-                phase = .done(p.reply.isEmpty ? summary(of: p) : p.reply)
+                let results = try await actions.perform(p, caller: .assistant)
+                phase = .done(p.reply.isEmpty ? outcome(of: p, results) : p.reply)
             } catch {
                 phase = .failed(error.localizedDescription)
             }
@@ -207,6 +207,16 @@ public final class Assistant {
             calls.append(call)
         }
         return Proposal(request: request, calls: calls, reply: draft.reply, planner: planner, dropped: dropped)
+    }
+
+    /// "Made 4 clips: ★ Goal, ★ Cheering…" when steps made clips, else the step titles.
+    private func outcome(of p: Proposal, _ results: [JSONValue]) -> String {
+        let made = results.flatMap { $0.arrayValue ?? [] }.compactMap { $0["name"]?.stringValue }
+        if !made.isEmpty, p.calls.contains(where: { $0.action == "highlights.make" || $0.action == "index.clipMatches" }) {
+            let names = made.prefix(4).joined(separator: ", ") + (made.count > 4 ? "…" : "")
+            return "Made \(made.count) clip\(made.count == 1 ? "" : "s"): \(names)"
+        }
+        return summary(of: p)
     }
 
     /// "Make Clip · Rename Clip" for a finished instant command.
