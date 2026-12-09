@@ -31,6 +31,8 @@ struct TitleBar: View {
             }
             .buttonStyle(IconButtonStyle(isOn: !showSidebar))
             .help(showSidebar ? "Hide clips" : "Show clips")
+            BackToLiveButton()
+            LiveButton()
             Button(action: openVideo) {
                 ButtonLabel(title: "Open Video", systemImage: "film", key: "⌘O")
             }
@@ -113,6 +115,8 @@ private struct ShortcutsList: View {
         ("U", "Update the open clip to the marks"),
         ("⌘E", "Clip and export"),
         ("⌘O", "Open video"),
+        ("⌥⌘R", "Go live / stop recording"),
+        ("⇧L", "Jump back to live"),
         ("⌫", "Delete selected clips"),
     ]
 

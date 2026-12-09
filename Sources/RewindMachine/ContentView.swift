@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @Environment(PlayerController.self) private var player
     @Environment(ExportQueue.self) private var exports
+    @Environment(LiveController.self) private var live
+    @Environment(AppUI.self) private var ui
     @State private var importing = false
     @State private var selection: Set<Clip.ID> = []
     @State private var dropTargeted = false
@@ -43,13 +45,29 @@ struct ContentView: View {
         .alert("Export failed", isPresented: .constant(exports.lastError != nil)) {
             Button("OK") { exports.lastError = nil }
         } message: { Text(exports.lastError ?? "") }
+        .alert("Live", isPresented: .constant(live.lastError != nil)) {
+            Button("OK") { live.lastError = nil }
+        } message: { Text(live.lastError ?? "") }
+        // Opening a file or a clip while live switches the editor to it; recording carries on.
+        .onChange(of: player.source?.url) { if player.source != nil { ui.showLive = false } }
+        .onChange(of: player.previewedClipID) { if player.previewedClipID != nil { ui.showLive = false } }
+        .onChange(of: live.phase) { old, new in if old == .idle, new != .idle { ui.showLive = true } }
+        .onChange(of: ui.showLive) {
+            if ui.showLive { player.player.pause() } else { live.player.pause() }
+        }
     }
 
     private var editor: some View {
         VStack(spacing: Theme.gap) {
-            Stage(dropTargeted: dropTargeted)
-            TransportBar()
-            TimelineView()
+            if live.isActive && ui.showLive {
+                LiveStage()
+                LiveTransportBar()
+                LiveTimeline()
+            } else {
+                Stage(dropTargeted: dropTargeted)
+                TransportBar()
+                TimelineView()
+            }
         }
         .padding(Theme.spacing)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

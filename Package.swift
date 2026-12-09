@@ -1,5 +1,11 @@
 // swift-tools-version: 6.2
+import Foundation
 import PackageDescription
+
+/// Support/Info.plist holds the camera and microphone usage strings. Linking it into the
+/// executable lets live recording ask for those permissions from a plain `swift run` build.
+let infoPlist = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+    .appending(path: "Support/Info.plist").path
 
 let package = Package(
     name: "RewindMachine",
@@ -11,7 +17,14 @@ let package = Package(
         // Media engine: models, playback math, thumbnails, export. No UI imports.
         .target(name: "RewindCore"),
         // SwiftUI app shell.
-        .executableTarget(name: "RewindMachine", dependencies: ["RewindCore"]),
+        .executableTarget(
+            name: "RewindMachine",
+            dependencies: ["RewindCore"],
+            linkerSettings: [
+                .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
+                              "-Xlinker", infoPlist]),
+            ]
+        ),
         .testTarget(name: "RewindCoreTests", dependencies: ["RewindCore"]),
     ]
 )

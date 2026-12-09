@@ -18,6 +18,7 @@ struct StatusBar: View {
                     .foregroundStyle(Theme.textSecondary)
                     .contentTransition(.numericText())
             }
+            LiveStatus()
             if let source = player.source {
                 Text("\(source.url.lastPathComponent) · \(Int(player.fps.rounded())) fps")
                     .font(Theme.monoSmall)
@@ -47,6 +48,30 @@ struct StatusBar: View {
         case 0: "Ready"
         case 1: "Exporting 1 clip"
         default: "Exporting \(exporting) clips"
+        }
+    }
+}
+
+/// "Recording Built-in Display · 412 MB buffer" while live mode is on.
+private struct LiveStatus: View {
+    @Environment(LiveController.self) private var live
+
+    var body: some View {
+        if live.isActive {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(live.isRecording ? Theme.live : Theme.textTertiary)
+                    .frame(width: 6, height: 6)
+                    .shadow(color: live.isRecording ? Theme.liveGlow : .clear, radius: 3)
+                Text((live.isRecording ? "Recording " : "Stopped ") + live.sourceName)
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                Text(ByteCountFormatter.string(fromByteCount: live.bytesOnDisk, countStyle: .file) + " buffer")
+                    .font(Theme.monoSmall)
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .lineLimit(1)
+            .fixedSize()
         }
     }
 }

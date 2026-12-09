@@ -21,6 +21,25 @@ This file is the source of truth for scope and architecture. The performance rul
 - **Clip with no marks** grabs the 10 seconds before the playhead. Watch, see something good, press C.
 - The visual identity leans into it: a rewind glyph, a hot magenta to amber accent, a playhead with a glow.
 
+### Live mode: rewind while recording
+
+**Go Live** (⌥⌘R) records a display, a camera, or a capture card into a rolling buffer on disk (last 5, 10, 30 or 60 minutes). While it records:
+
+- The stage shows the live picture with a red LIVE badge. Space pauses on the moment just captured; R, J, ← and dragging the timeline go back in time. Recording never stops.
+- Behind live, the badge shows how far behind ("−0:12.4 · Go Live"). ⇧L, the LIVE button, or dragging to the right edge jumps back to live.
+- I and O mark the past or the present. **C** saves the marks (or the 10 seconds before the playhead, or In → now) as a clip file in `~/Movies/Rewind Machine/` and adds it to the sidebar. Live clips are always files, because the buffer they came from rolls away.
+- Stop keeps the buffer, so it can still be clipped; Close discards it. Opening a file or a clip while recording switches the editor to it, and "Back to Live" returns.
+
+How it works (`LiveRecorder`, `LiveController`):
+
+- **Capture.** Displays through ScreenCaptureKit (native pixels up to 4K, 60 fps, cursor, optional system audio, Rewind Machine's own window and sound left out). Cameras and capture cards through `AVCaptureSession` with the card's own audio or a microphone.
+- **Segmented writing.** `AVAssetWriter` writes hardware HEVC (keyframe every second, no B-frames) and 16-bit PCM into 2 second `.mov` segments in the temp folder. Each segment's session starts at its first frame and ends at the next segment's first frame, so segments are exactly contiguous. Audio is PCM because AAC priming would click at every boundary. A still screen sends no frames, so the last frame is repeated to keep segments rolling.
+- **Preview.** Every frame is enqueued to an `AVSampleBufferDisplayLayer` as it arrives (display immediately), so live has no player latency.
+- **The past.** Finished segments are stitched into an `AVMutableComposition` with track inserts only (no media reads) and played by a second `AVPlayer`, separate from the file player. The composition is rebuilt only when the playhead needs a newer segment than it holds. A seek into the newest 2 seconds asks the writer to roll now, so it waits tens of milliseconds, not seconds. Playing behind live that catches up to within 3 seconds hands over to live instead of stuttering.
+- **Clipping from live.** The segments the range spans are stitched and exported like any clip: passthrough for Fast, HEVC for Exact. Their files are pinned until the export finishes, so the rolling buffer can't delete them mid-write.
+
+Decision (2026-12-09): ScreenCaptureKit is the one framework beyond AVFoundation, because AVFoundation can no longer capture the screen on macOS 15+. `Support/Info.plist` is linked into the executable (`-sectcreate`, see `Package.swift`) so the camera and microphone prompts work from `swift run`.
+
 ### Out of scope
 
 Multi-track editing, transitions, effects, titles, audio mixing, color. This is a clipper, not an editor. No FFmpeg or third-party media libraries. No cloud.
@@ -60,10 +79,16 @@ Sources/
     Waveform.swift       actor: audio peaks for the scrubber lane (low-rate mono decode, cached)
     SceneDetector.swift  actor: hard-cut times, on demand only ("Detect scenes")
     Snapping.swift       the magnet: snap a time to cuts and clip edges
+    LiveSource.swift     what can be recorded: displays, cameras, capture cards, microphones
+    LiveRecorder.swift   capture (ScreenCaptureKit / AVCaptureSession), rolling 2 s segments, preview
+    SegmentWriter.swift  one segment: HEVC + PCM via AVAssetWriter
+    LiveBuffer.swift     LiveSegment, SegmentRing (the rolling window), composition stitching
+    LiveController.swift live mode state: buffer, playhead, go live, marks, clip from the past
   RewindMachine/         SwiftUI app shell
     RewindMachineApp.swift  scene, menus and every keyboard shortcut
     ContentView.swift    split view, drop target, stage, TransportBar
     ScrubberView.swift   filmstrip timeline, in/out range, playhead
+    LiveStage.swift, LiveTransportBar.swift, LiveTimeline.swift, LivePicker.swift  live mode UI
     ClipSidebar.swift    clip list, rows, context menu, drag out
     ExportQueue.swift    UI-side export progress and errors
     PlayerView.swift     AVPlayerLayer host
@@ -118,6 +143,10 @@ Clips are newest first. `clips.json` is written atomically on every change; it i
 | ⌘Z | Undo deleting clips |
 | ⌘O | Open video |
 | ⌫ | Delete selected clips |
+| ⌥⌘R | Go live (pick a source) / stop recording |
+| ⇧L | Jump back to live |
+
+In live mode, Space, J/K/L, ←/→, R, I/O, ⇧I/⇧O, X, C and ⌘E drive the live buffer instead of the file.
 
 All shortcuts live in the Playback and Clip menus so they are discoverable. While a text field is being edited, plain keys go to the field (`TypingGuard`); Return or Escape ends the edit.
 
@@ -144,6 +173,10 @@ Measured on an M-series Mac with 1080p and 4K H.264/HEVC files, using Instrument
 | Make clip | < 16 ms (one frame) |
 | Fast export of a 30 s clip | < 1 s |
 | Sidebar with 500 clips | scrolls at 120 fps, memory flat |
+| Live: newest moment you can rewind into | ≤ 2 s behind live (one segment); a pause or step at live waits < 300 ms for the roll |
+| Live: capture to preview | one frame (frames go straight to the display layer) |
+| Live: rebuild the buffer composition | < 16 ms on the main thread for a 10 min buffer (300 segments); signpost "Rebuild composition" |
+| Live: dropped frames while recording 4K60 | 0 on Apple silicon (realtime HEVC, frames dropped rather than queued if the encoder falls behind) |
 
 ## 7. Milestones
 

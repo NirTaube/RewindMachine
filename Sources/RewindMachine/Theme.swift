@@ -65,6 +65,14 @@ enum Theme {
     static let playheadGlow = accentEnd.opacity(0.35)
     static let playhead = Color.white
 
+    // MARK: Live (not in the Figma file yet)
+
+    /// Recording red: the LIVE badge, the live edge on the timeline, the Stop button.
+    static let live = Color(hex: 0xFF3B5C)
+    static let liveGlow = live.opacity(0.55)
+    /// The newest second or two of the buffer, still being written and not scrubbable yet.
+    static let liveTail = live.opacity(0.16)
+
     // MARK: Overlays (translucent black and white from the Figma fills)
 
     /// Outside the in/out range on the timeline.

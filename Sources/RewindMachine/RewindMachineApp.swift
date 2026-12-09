@@ -8,6 +8,8 @@ struct RewindMachineApp: App {
     @State private var store = ClipStore()
     @State private var exports = ExportQueue()
     @State private var updater = SelfUpdater()
+    @State private var live = LiveController()
+    @State private var ui = AppUI()
 
     init() {
         // Lets `swift run` behave like a normal app (dock icon, key window).
@@ -24,13 +26,15 @@ struct RewindMachineApp: App {
                 .environment(store)
                 .environment(exports)
                 .environment(updater)
+                .environment(live)
+                .environment(ui)
                 .frame(minWidth: 1040, minHeight: 680)
                 .preferredColorScheme(.dark)
         }
         .defaultSize(width: 1440, height: 900)
         .windowStyle(.hiddenTitleBar)
         .windowToolbarStyle(.unified(showsTitle: false))
-        .commands { ClipCommands(player: player, store: store, exports: exports, updater: updater) }
+        .commands { ClipCommands(player: player, store: store, exports: exports, updater: updater, live: live, ui: ui) }
     }
 }
 
@@ -40,6 +44,11 @@ struct ClipCommands: Commands {
     let store: ClipStore
     let exports: ExportQueue
     let updater: SelfUpdater
+    let live: LiveController
+    let ui: AppUI
+
+    /// In live mode the transport and clip keys drive the live buffer instead of the file.
+    private var isLive: Bool { live.isActive && ui.showLive }
 
     var body: some Commands {
         CommandGroup(after: .appInfo) {
@@ -48,29 +57,60 @@ struct ClipCommands: Commands {
                 .disabled(!updater.canUpdate)
         }
         CommandMenu("Playback") {
-            Button("Play / Pause") { player.togglePlay() }.keyboardShortcut(.space, modifiers: [])
-            Button("Reverse (J)") { player.shuttle(-1) }.keyboardShortcut("j", modifiers: [])
-            Button("Stop (K)") { player.shuttle(0) }.keyboardShortcut("k", modifiers: [])
-            Button("Forward (L)") { player.shuttle(1) }.keyboardShortcut("l", modifiers: [])
+            Button("Play / Pause") { isLive ? live.togglePlay() : player.togglePlay() }
+                .keyboardShortcut(.space, modifiers: [])
+            Button("Reverse (J)") { isLive ? live.shuttle(-1) : player.shuttle(-1) }.keyboardShortcut("j", modifiers: [])
+            Button("Stop (K)") { isLive ? live.shuttle(0) : player.shuttle(0) }.keyboardShortcut("k", modifiers: [])
+            Button("Forward (L)") { isLive ? live.shuttle(1) : player.shuttle(1) }.keyboardShortcut("l", modifiers: [])
             Divider()
-            Button("Previous Frame") { player.step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
-            Button("Next Frame") { player.step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
-            Button("Rewind 5 Seconds") { player.rewind() }.keyboardShortcut("r", modifiers: [])
+            Button("Previous Frame") { isLive ? live.step(-1) : player.step(-1) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next Frame") { isLive ? live.step(1) : player.step(1) }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Rewind 5 Seconds") { isLive ? live.rewind() : player.rewind() }.keyboardShortcut("r", modifiers: [])
+        }
+        CommandMenu("Live") {
+            if live.isRecording {
+                Button("Stop Recording") { Task { await live.stop() } }.keyboardShortcut("r", modifiers: [.command, .option])
+            } else {
+                Button("Go Live…") { ui.showLivePicker = true }.keyboardShortcut("r", modifiers: [.command, .option])
+            }
+            Button("Jump to Live") {
+                ui.showLive = true
+                live.goLive()
+            }
+            .keyboardShortcut("l", modifiers: .shift)
+            .disabled(!live.isActive)
+            Divider()
+            Button("Clip Entire Buffer") {
+                live.clipEntireBuffer(in: store, folder: ExportQueue.folder, mode: exports.mode)
+            }
+            .disabled(!live.isActive)
+            Button("Discard Buffer") { live.discard() }
+                .disabled(!live.isActive)
         }
         CommandMenu("Clip") {
-            Button("Mark In") { player.markIn() }.keyboardShortcut("i", modifiers: [])
-            Button("Mark Out") { player.markOut() }.keyboardShortcut("o", modifiers: [])
-            Button("Go to In") { player.goToIn() }.keyboardShortcut("i", modifiers: .shift)
-            Button("Go to Out") { player.goToOut() }.keyboardShortcut("o", modifiers: .shift)
+            Button("Mark In") { isLive ? live.markIn() : player.markIn() }.keyboardShortcut("i", modifiers: [])
+            Button("Mark Out") { isLive ? live.markOut() : player.markOut() }.keyboardShortcut("o", modifiers: [])
+            Button("Go to In") { isLive ? live.goToIn() : player.goToIn() }.keyboardShortcut("i", modifiers: .shift)
+            Button("Go to Out") { isLive ? live.goToOut() : player.goToOut() }.keyboardShortcut("o", modifiers: .shift)
             Button("Play Marked Range") { player.playMarkedRange() }.keyboardShortcut("/", modifiers: [])
-            Button("Clear Marks") { player.clearMarks() }.keyboardShortcut("x", modifiers: [])
+            Button("Clear Marks") { isLive ? live.clearMarks() : player.clearMarks() }.keyboardShortcut("x", modifiers: [])
             Divider()
-            Button("Make Clip") { player.makeClip(in: store) }.keyboardShortcut("c", modifiers: [])
+            Button("Make Clip") {
+                if isLive {
+                    live.makeClip(in: store, folder: ExportQueue.folder, mode: exports.mode)
+                } else {
+                    player.makeClip(in: store)
+                }
+            }
+            .keyboardShortcut("c", modifiers: [])
             Button("Update Selected Clip to Marks") { player.retrimPreviewedClip(in: store) }
                 .keyboardShortcut("u", modifiers: [])
             // With a clip open and its marks untouched, this exports that clip.
             Button("Make Clip and Export") {
-                if let clip = player.makeClip(in: store) ?? player.previewedClip(in: store) {
+                // Live clips are always written straight to a file.
+                if isLive {
+                    live.makeClip(in: store, folder: ExportQueue.folder, mode: exports.mode)
+                } else if let clip = player.makeClip(in: store) ?? player.previewedClip(in: store) {
                     exports.export(clip, store: store)
                 }
             }
