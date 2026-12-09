@@ -33,11 +33,17 @@ struct RewindMachineApp: App {
         actions.confirmer = ActionConfirmer.shared
         let keys = AIKeys()
         _keys = State(initialValue: keys)
-        _assistant = State(initialValue: Assistant(actions: actions, player: player, store: store, index: index, keys: keys))
+        let assistant = Assistant(actions: actions, player: player, store: store, index: index, keys: keys)
+        _assistant = State(initialValue: assistant)
         // Claude and other agents (rewind mcp) and scripts (rewind run), over a local socket.
         let agents = AgentAccess(actions: actions)
         agents.start()
         _agents = State(initialValue: agents)
+        // Shortcuts and Siri (AppIntents.swift) run the same actions.
+        IntentBridge.actions = actions
+        IntentBridge.store = store
+        IntentBridge.assistant = assistant
+        IntentBridge.ui = ui
         _player = State(initialValue: player)
         _store = State(initialValue: store)
         _exports = State(initialValue: exports)
