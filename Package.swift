@@ -12,6 +12,8 @@ let package = Package(
     platforms: [.macOS(.v26)],
     products: [
         .executable(name: "RewindMachine", targets: ["RewindMachine"]),
+        // Agents and scripts drive the running app through this: `rewind mcp`, `rewind run`.
+        .executable(name: "rewind", targets: ["rewind"]),
     ],
     targets: [
         // Media engine: models, playback math, thumbnails, export. No UI imports.
@@ -22,10 +24,13 @@ let package = Package(
         // The Ask bar's planners: instant commands, Apple's on-device model, and Claude
         // through the person's own key when they turn cloud models on.
         .target(name: "RewindIntelligence", dependencies: ["RewindCore", "RewindIndex"]),
+        // The local socket between the app and the `rewind` helper, and MCP over stdio.
+        .target(name: "RewindBridge", dependencies: ["RewindCore"]),
+        .executableTarget(name: "rewind", dependencies: ["RewindBridge", "RewindCore"]),
         // SwiftUI app shell.
         .executableTarget(
             name: "RewindMachine",
-            dependencies: ["RewindCore", "RewindIndex", "RewindIntelligence"],
+            dependencies: ["RewindCore", "RewindIndex", "RewindIntelligence", "RewindBridge"],
             linkerSettings: [
                 .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist",
                               "-Xlinker", infoPlist]),
@@ -34,5 +39,6 @@ let package = Package(
         .testTarget(name: "RewindCoreTests", dependencies: ["RewindCore"]),
         .testTarget(name: "RewindIndexTests", dependencies: ["RewindIndex"]),
         .testTarget(name: "RewindIntelligenceTests", dependencies: ["RewindIntelligence"]),
+        .testTarget(name: "RewindBridgeTests", dependencies: ["RewindBridge"]),
     ]
 )

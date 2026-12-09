@@ -1,4 +1,5 @@
 import AppKit
+import RewindBridge
 import RewindCore
 import RewindIndex
 import RewindIntelligence
@@ -16,6 +17,7 @@ struct RewindMachineApp: App {
     @State private var keys: AIKeys
     @State private var index: IndexController
     @State private var assistant: Assistant
+    @State private var agents: AgentAccess
     /// Every operation, by id. Menus run these; so will the Ask bar, Shortcuts and agents.
     @State private var actions: ActionRegistry
 
@@ -32,6 +34,10 @@ struct RewindMachineApp: App {
         let keys = AIKeys()
         _keys = State(initialValue: keys)
         _assistant = State(initialValue: Assistant(actions: actions, player: player, store: store, index: index, keys: keys))
+        // Claude and other agents (rewind mcp) and scripts (rewind run), over a local socket.
+        let agents = AgentAccess(actions: actions)
+        agents.start()
+        _agents = State(initialValue: agents)
         _player = State(initialValue: player)
         _store = State(initialValue: store)
         _exports = State(initialValue: exports)
@@ -68,6 +74,7 @@ struct RewindMachineApp: App {
             SettingsView()
                 .environment(keys)
                 .environment(assistant)
+                .environment(agents)
                 .preferredColorScheme(.dark)
         }
     }

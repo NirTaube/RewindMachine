@@ -401,7 +401,8 @@ Unchanged rule: every shortcut lives in a menu. `ClipCommands` becomes a thin li
 ### 8.3 MCP server: Claude and other agents drive the app
 
 - The bundled `rewind` helper runs as an MCP server over stdio (`rewind mcp`) and forwards to the running app through a local socket in the app's container. Configure it once in Claude Desktop, Claude Code or Xcode 27's agent settings.
-- **Tools** are the registry actions with their JSON schemas, namespaced (`rewind_clip_make`, `rewind_index_search`, …), with each action's risk in its description.
+- **Tools** are the registry actions with their JSON schemas (`clip_make`, `index_search`, …: dots become underscores because Claude's tool names allow none), with each action's risk in its description and annotations.
+- **Built (A4):** `Sources/rewind` (the helper), `Sources/RewindBridge` (socket, MCP translation, no dependencies), `AgentAccess` in the app (per-client consent, Settings ▸ Agents). Speaks MCP 2026-07-28 (stateless, `server/discover`) and still answers the older `initialize` handshake. Resources and prompts come later.
 - **Resources:** `rewind://clips`, `rewind://source/{id}/transcript`, `rewind://source/{id}/index`, `rewind://frame/{source}@{timecode}` (a JPEG the agent can look at), `rewind://themes`.
 - **Prompts:** "make_highlight_reel", "caption_and_export", "summarize_video".
 - **Safety:** local only, no network listener. The first connection from each client asks in the app ("Claude wants to control Rewind Machine: Read only / Allow edits"). Read-only is the default. Outward and destructive actions always confirm in the app, never in the agent's chat.

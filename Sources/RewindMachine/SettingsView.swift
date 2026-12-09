@@ -1,13 +1,16 @@
+import AppKit
 import RewindCore
 import RewindIntelligence
 import SwiftUI
 
-/// ⌘, — today just AI: the cloud switch and the API keys people plug in themselves.
+/// ⌘,: AI (the cloud switch and the API keys people plug in themselves) and Agents.
 struct SettingsView: View {
     var body: some View {
         TabView {
             AISettings()
                 .tabItem { Label("AI", systemImage: "sparkles") }
+            AgentSettings()
+                .tabItem { Label("Agents", systemImage: "terminal") }
         }
         .frame(width: 560)
         .padding(Theme.spacing)
@@ -132,5 +135,64 @@ private struct AskSettings: View {
                 .font(Theme.caption)
                 .foregroundStyle(Theme.textTertiary)
         }
+    }
+}
+
+/// Which outside agents and scripts may drive the app, and how to connect one.
+private struct AgentSettings: View {
+    @Environment(AgentAccess.self) private var agents
+
+    private var command: String { "claude mcp add rewind -- \(AgentAccess.helperPath) mcp" }
+
+    var body: some View {
+        Form {
+            Section("Connect an agent") {
+                Text("Claude Code, Claude Desktop, Xcode and other MCP clients can use every action in Rewind Machine through the rewind helper. It talks to this app over a local socket only your user can open; nothing listens on the network.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                HStack {
+                    Text(command)
+                        .font(Theme.timecodeFont)
+                        .textSelection(.enabled)
+                        .lineLimit(2)
+                    Spacer()
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(command, forType: .string)
+                    }
+                }
+                Text("For other clients, the command is \(AgentAccess.helperPath) with the argument mcp. Run swift build once so the helper exists.")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.textTertiary)
+                if let problem = agents.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.danger)
+                }
+            }
+            Section("Allowed") {
+                if agents.clients.isEmpty {
+                    Text("No agent has asked yet. The first time one does, Rewind Machine asks you whether it may only look, or also make changes.")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                ForEach(agents.clients.keys.sorted(), id: \.self) { client in
+                    HStack {
+                        Picker(client, selection: Binding(get: { agents.clients[client] ?? .denied },
+                                                          set: { agents.set($0, for: client) })) {
+                            ForEach(AgentAccess.Level.allCases) { Text($0.title).tag($0) }
+                        }
+                        Button("Forget", systemImage: "trash") { agents.forget(client) }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.borderless)
+                    }
+                }
+            }
+            Section {
+                Label("Exports and anything that can't be undone always ask you here, whatever an agent is allowed.", systemImage: "hand.raised")
+                Label("Agents never see your API keys.", systemImage: "key.slash")
+            }
+            .font(Theme.caption)
+            .foregroundStyle(Theme.textSecondary)
+        }
+        .formStyle(.grouped)
     }
 }
